@@ -19,7 +19,8 @@ export function registerTagColors(labels) {
 export function tagClass(label) {
   const name = normalize(label);
   registerTagColors([name]);
-  return `colored-tag tag-color-${colors.get(name)}`;
+  const index = colors.get(name);
+  return `colored-tag tag-color-${index} tag-pattern-${index % 6}`;
 }
 
 export function categoryTag(label, key = label) {

@@ -2,18 +2,19 @@
   position: relative;
   isolation: isolate;
   height: 300px;
-  min-height: 100px;
+  min-height: 120px;
   overflow: hidden;
   resize: vertical;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--code);
-  margin-top: 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--code-plate-bg, var(--code-bg));
+  margin-top: 0;
 }
+
 .draft-code-editor:focus-within {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  box-shadow: inset 0 0 0 2px #f2f2ee;
 }
+
 .draft-code-editor .draft-highlight,
 .draft-code-editor #draft {
   position: absolute;
@@ -23,48 +24,51 @@
   margin: 0;
   border: 0;
   border-radius: 0;
-  padding: 18px;
-  font:
-    14px/1.7 Consolas,
-    monospace;
+  padding: 16px;
+  font: 13.5px/1.7 var(--font-mono);
   tab-size: 4;
   letter-spacing: normal;
   text-align: left;
   white-space: pre;
   overflow-wrap: normal;
 }
+
 .draft-code-editor .draft-highlight {
   overflow: hidden;
   pointer-events: none;
-  color: var(--code-text);
+  color: var(--code-plate-fg, var(--code-fg));
   background: transparent;
 }
+
 .draft-highlight code {
   font: inherit;
   white-space: inherit;
 }
+
 .draft-code-editor #draft {
   min-height: 0;
   resize: none;
   background: transparent;
   color: transparent;
-  caret-color: var(--code-text);
+  caret-color: #ffffff;
   outline: 0;
 }
+
 .draft-code-editor #draft::selection {
-  background: #79a8e855;
+  background: rgb(255 255 255 / 26%);
 }
+
 @media (min-width: 1001px) {
   .practice-rail .draft-code-editor {
     flex: 1;
-    min-height: 100px;
+    min-height: 120px;
     height: auto;
     resize: none;
   }
   .practice-rail .draft-code-editor .draft-highlight,
   .practice-rail .draft-code-editor #draft {
     font-size: 13px;
-    padding: 12px;
+    padding: 14px;
     min-height: 0;
     height: 100%;
   }

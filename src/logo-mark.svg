@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="MyKB mark">
+  <g transform="translate(1 -1.5)" fill="#000000">
+    <path fill-rule="evenodd" d="M23 35V14.5a3.5 3.5 0 0 1 7 0V33h13V17.5a3.5 3.5 0 0 1 7 0v23c0 8.2-5.2 13.5-13.5 13.5H32c-5.2 0-8.6-2.2-11.8-6.4L11 34.5c-2.6-3.7 2.2-7.5 5.2-4.4L23 37Z"/>
+  </g>
+</svg>

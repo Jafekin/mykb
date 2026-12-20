@@ -1,5 +1,29 @@
-// Chain desktop document and sidebar scrolling in both directions.
+// Chain desktop document and sidebar scrolling, update reading progress and back-to-top visibility.
 export function mountPageScroll() {
+  const syncScrollIndicators = () => {
+    const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+    const backToTop = document.querySelector("#back-to-top");
+    if (backToTop) backToTop.classList.toggle("is-visible", scrollTop > 480);
+
+    const article = document.querySelector("#article-body");
+    if (article && !article.hidden) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const ratio = max > 40 ? Math.min(1, Math.max(0, scrollTop / max)) : 0;
+      document.documentElement.style.setProperty(
+        "--read-progress",
+        ratio.toFixed(4),
+      );
+      document.body.classList.add("is-reading");
+    } else {
+      document.documentElement.style.setProperty("--read-progress", "0");
+      document.body.classList.remove("is-reading");
+    }
+  };
+
+  window.addEventListener("scroll", syncScrollIndicators, { passive: true });
+  window.addEventListener("resize", syncScrollIndicators, { passive: true });
+  syncScrollIndicators();
+
   document.addEventListener(
     "wheel",
     (event) => {
@@ -70,4 +94,6 @@ export function mountPageScroll() {
     },
     { passive: false },
   );
+
+  return syncScrollIndicators;
 }

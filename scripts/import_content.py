@@ -36,6 +36,12 @@ with build_lock(OUT / '.build.lock'):
         record['newPath']: record
         for record in json.loads(migration_file.read_text())
     } if migration_file.exists() else {}
+    # Content renames retain IDs so bookmarks, progress and shared URLs survive.
+    content_migration_file = PROJECT / 'scripts' / 'document-path-migration.json'
+    content_migrations = {
+        record['newPath']: record
+        for record in json.loads(content_migration_file.read_text())
+    } if content_migration_file.exists() else {}
     signature = source_signature(SECTIONS)
     if previous.get('creationTimeVersion') == 2 and previous.get('excerptVersion') == 2 and '--force' not in sys.argv and cache_matches(OUT / 'index.json', signature) and (OUT / 'articles').is_dir():
         print(json.dumps({'cached': True, 'message': 'Source unchanged; using cached index'}))
@@ -52,15 +58,16 @@ with build_lock(OUT / '.build.lock'):
             if identity in hashes:
                 paths[rel] = hashes[identity]; aliases += 1; continue
             article_id = hashlib.sha256(rel.encode()).hexdigest()[:16]
-            migration = learning_migrations.get(rel) if section == 'learning' else None
+            migration = content_migrations.get(rel) or (learning_migrations.get(rel) if section == 'learning' else None)
             if migration:
                 article_id = migration['id']
-                paths[migration['path']] = article_id
+                if 'path' in migration:
+                    paths[migration['path']] = article_id
             hashes[identity] = article_id; paths[rel] = article_id
             title = article_title(body, file.stem)
             category = file.parent.name if file.parent != root else '综合'
             # Retain existing access grants while the UI no longer groups paths.
-            if migration:
+            if migration and 'category' in migration:
                 category = migration['category']
             def field(name):
                 match = re.search(r'\*\*' + name + r'\*\*[：:]\s*([^\n]+)', body)

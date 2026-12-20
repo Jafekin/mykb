@@ -36,7 +36,8 @@ import {
 import "./saved-links.css";
 import { requireSession, mountAccountMenu, api } from "./account-ui.js";
 import { mountPageScroll } from "./page-scroll.js";
-mountPageScroll();
+const syncScrollIndicators = mountPageScroll();
+let cleanupTocSpy = null;
 document.querySelector("#back-to-top").addEventListener("click", () => {
   const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ? "instant"
@@ -48,19 +49,19 @@ document.querySelector("#back-to-top").addEventListener("click", () => {
     pane.scrollTo({ top: 0, behavior });
 });
 const brandThemeButton = document.querySelector("#brand-theme");
-let configuredLogo = "/logo.svg?v=hand-2";
+let configuredLogo = "/logo.svg?v=hand-3";
 function applyAccentTheme(theme) {
   const yellow = theme === "yellow";
   document.body.classList.toggle("yellow-theme", yellow);
-  const label = yellow ? "切换到蓝色主题" : "切换到黄色主题";
+  const label = yellow ? "切换到纯粹黑白主题" : "切换到朱印暖纸主题";
   brandThemeButton.setAttribute("aria-label", label);
   brandThemeButton.title = label;
-  const logo = yellow ? "/assets/logo-warm.svg" : configuredLogo;
+  const logo = yellow ? "/assets/logo-warm.svg?v=hand-3" : configuredLogo;
   brandThemeButton.querySelector("img").src = logo;
   for (const icon of document.querySelectorAll(
     'link[rel="icon"], link[rel="apple-touch-icon"]',
   ))
-    icon.href = logo;
+    icon.href = !yellow && icon.rel === "icon" ? "/favicon.svg?v=hand-3" : logo;
 }
 applyAccentTheme("blue");
 const { siteName, siteLogo } = await api("/api/config");
@@ -70,16 +71,73 @@ brand.querySelector("img").alt = siteName;
 // Migrate the previous local logo while a running server still has old config.
 configuredLogo =
   siteLogo === "/jkb-logo-v2.png" || siteLogo.startsWith("/logo.svg")
-    ? "/logo.svg?v=hand-2"
+    ? "/logo.svg?v=hand-3"
     : siteLogo;
 applyAccentTheme(
   document.body.classList.contains("yellow-theme") ? "yellow" : "blue",
 );
 document.title = siteName;
+const $ = (s, p = document) => p.querySelector(s);
+function updateThemeButton() {
+  const dark = document.body.classList.contains("dark");
+  const button = $("#theme");
+  button.innerHTML = dark
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>';
+  const label = dark ? "切换到浅色模式" : "切换到深色模式";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+try {
+  if (JSON.parse(localStorage.getItem("llmforge.local.dark")))
+    document.body.classList.add("dark");
+} catch {}
+updateThemeButton();
+$("#theme").onclick = (event) => {
+  const flip = () => {
+    document.body.classList.toggle("dark");
+    try {
+      localStorage.setItem(
+        "llmforge.local.dark",
+        JSON.stringify(document.body.classList.contains("dark")),
+      );
+    } catch {}
+    updateThemeButton();
+  };
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || reduced) {
+    flip();
+    return;
+  }
+  const rect = $("#theme").getBoundingClientRect();
+  const x = event.clientX || rect.left + rect.width / 2;
+  const y = event.clientY || rect.top + rect.height / 2;
+  const endRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  );
+  const transition = document.startViewTransition(flip);
+  transition.ready
+    .then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 360,
+          easing: "cubic-bezier(0.2, 0.7, 0.2, 1)",
+          pseudoElement: "::view-transition-new(root)",
+        },
+      );
+    })
+    .catch(() => {});
+};
 const { user: currentUser, state: accountState } = await requireSession();
 const can = (action) =>
   currentUser.admin || currentUser.permissions[action] === true;
-const $ = (s, p = document) => p.querySelector(s);
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -115,12 +173,12 @@ const labels = {
   saved: "我的收藏",
 };
 const english = {
-  interview: "INTERVIEW COLLECTION",
-  problems: "LEARN BY CODING",
-  learning: "LEARNING PATHS",
-  papers: "RESEARCH LIBRARY",
-  notes: "JAFEKIN NOTES",
-  saved: "YOUR COLLECTION",
+  interview: "Interview Collection",
+  problems: "Learn by Coding",
+  learning: "Learning Paths",
+  papers: "Research Library",
+  notes: "Personal Notes",
+  saved: "Your Collection",
 };
 let pendingWrites = Promise.resolve(),
   writeFailure = null;
@@ -130,6 +188,9 @@ brandThemeButton.onclick = () => {
     ? "blue"
     : "yellow";
   applyAccentTheme(theme);
+  brandThemeButton.classList.remove("seal-press");
+  void brandThemeButton.offsetWidth;
+  brandThemeButton.classList.add("seal-press");
   queueWrite("accentTheme", theme).catch(() => {});
 };
 const draftTimers = new Map();
@@ -230,32 +291,17 @@ async function ensureSearchIndex() {
   }
   await searchLoading;
 }
-if (getStore("dark", false)) document.body.classList.add("dark");
-$("#theme").onclick = () => {
-  document.body.classList.toggle("dark");
-  setStore("dark", document.body.classList.contains("dark"));
-  updateThemeButton();
-};
 let toastTimer;
 function toast(s) {
-  $("#toast").textContent = s;
-  $("#toast").style.display = "block";
+  const el = $("#toast");
+  el.textContent = s;
+  el.classList.toggle("is-error", /失败|错误|无法|未保存/.test(String(s)));
+  el.style.display = "block";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("#toast").style.display = "none"), 2200);
+  toastTimer = setTimeout(() => (el.style.display = "none"), 2200);
 }
 const refreshIcon =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-8-8c2.2 0 4.2.9 5.7 2.3L20 9"/><path d="M20 4v5h-5"/></svg>';
-function updateThemeButton() {
-  const dark = document.body.classList.contains("dark");
-  const button = $("#theme");
-  button.innerHTML = dark
-    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.8 13.2A9 9 0 0 1 10.8 3.2a9 9 0 1 0 10 10Z"/></svg>'
-    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-  const label = dark ? "切换到浅色模式" : "切换到深色模式";
-  button.setAttribute("aria-label", label);
-  button.title = label;
-}
-updateThemeButton();
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>';
 const rebuildButton = document.createElement("button");
 rebuildButton.id = "rebuild-index";
 rebuildButton.className = "icon-button rebuild-button";
@@ -362,6 +408,9 @@ async function toggleSaved(id) {
       b.innerHTML = b.classList.contains("card-save")
         ? actionIcon("save")
         : articleAction("save", saved[id] ? "已收藏" : "收藏");
+      b.classList.remove("stamp");
+      void b.offsetWidth;
+      b.classList.add("stamp");
     });
     toast(saved[id] ? "已加入收藏" : "已取消收藏");
     if (route().section === "saved" && !route().id) render();
@@ -433,7 +482,7 @@ marked.use({
             "sql",
           ]).value;
       }
-      return `<pre><code class="hljs${language ? " language-" + esc(language) : ""}">${html}\n</code></pre>`;
+      return `<pre data-lang="${esc((language || "CODE").toUpperCase())}"><code class="hljs${language ? " language-" + esc(language) : ""}">${html}\n</code></pre>`;
     },
   },
 });
@@ -466,7 +515,7 @@ function documentTag(item) {
   return categoryTag(label, key);
 }
 function card(item) {
-  return `<article class="card">${item.personal ? "" : `<button class="card-save ${saved[item.id] ? "saved" : ""}" data-save="${item.id}" aria-label="收藏 ${esc(item.title)}" aria-pressed="${!!saved[item.id]}">${actionIcon("save")}</button>`}<a href="${href(item)}"><div class="card-meta">${item.section === "papers" ? paperCategoryBadge(item.category) : documentTag(item)}${item.difficulty ? `<span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}${item.judgeable ? '<span class="tag accent">可评测</span>' : ""}${progress[item.id] ? '<span class="tag accent">✓ 已学完</span>' : ""}${item.date ? `<span>${esc(item.date.slice(0, 10))}</span>` : ""}${modifiedTime(item)}</div><h2>${esc(item.title)}</h2>${item.section === "interview" ? "" : `<p>${esc(item.excerpt)}</p>`}<div class="card-footer"><span>${labels[item.section]}</span><span class="read">${item.section === "problems" ? "开始练习" : "开始阅读"}<svg class="read-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17 17 7M7 7h10v10"/></svg></span></div></a></article>`;
+  return `<article class="card"${progress[item.id] ? ' data-done="1"' : ""}>${item.personal ? "" : `<button class="card-save ${saved[item.id] ? "saved" : ""}" data-save="${item.id}" aria-label="收藏 ${esc(item.title)}" aria-pressed="${!!saved[item.id]}">${actionIcon("save")}</button>`}<a href="${href(item)}"><div class="card-meta">${item.section === "papers" ? paperCategoryBadge(item.category) : documentTag(item)}${item.difficulty ? `<span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}${item.judgeable ? '<span class="tag accent">可评测</span>' : ""}${progress[item.id] ? '<span class="tag accent">✓ 已学完</span>' : ""}${item.date ? `<span class="card-date">${esc(item.date.slice(0, 10))}</span>` : ""}${modifiedTime(item)}</div><h2>${esc(item.title)}</h2>${item.section === "interview" ? "" : `<p>${esc(item.excerpt)}</p>`}<div class="card-footer"><span>${labels[item.section]}</span><span class="read">${item.section === "problems" ? "开始练习" : "开始阅读"}${actionIcon("arrowUpRight", "read-arrow")}</span></div></a></article>`;
 }
 function bookmarkTags(key) {
   return (
@@ -543,10 +592,12 @@ function externalCard(item) {
   } catch {
     host = "外部网站";
   }
-  return `<article class="external-bookmark-card"><a class="external-bookmark-main" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${image ? `<span class="external-bookmark-preview"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}<span class="external-bookmark-content"><strong>${favicon ? `<img class="external-bookmark-favicon" src="${esc(favicon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}${esc(host)}</strong><span class="external-bookmark-title">${esc(item.title)}</span>${item.description ? `<span class="external-bookmark-description">${esc(item.description)}</span>` : ""}<span class="external-bookmark-url">${esc(url)}</span></span></a><button class="external-bookmark-remove" data-remove-external="${esc(item.id)}" aria-label="移除 ${esc(item.title)}" title="移除收藏">×</button></article>`;
+  return `<article class="external-bookmark-card"><a class="external-bookmark-main" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${image ? `<span class="external-bookmark-preview"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}<span class="external-bookmark-content"><strong>${favicon ? `<img class="external-bookmark-favicon" src="${esc(favicon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}${esc(host)}</strong><span class="external-bookmark-title">${esc(item.title)}</span>${item.description ? `<span class="external-bookmark-description">${esc(item.description)}</span>` : ""}<span class="external-bookmark-url">${esc(url)}</span></span></a><button class="external-bookmark-remove" data-remove-external="${esc(item.id)}" aria-label="移除 ${esc(item.title)}" title="移除收藏">${actionIcon("close")}</button></article>`;
 }
 function renderList(s) {
   destroyRichEditor();
+  cleanupTocSpy?.();
+  cleanupTocSpy = null;
   const collections = problemCollections;
   const requestedGroup = new URL(location.href).searchParams.get("group");
   s.group = "";
@@ -595,7 +646,7 @@ function renderList(s) {
   ) =>
     `<span class="category-label">${s.section === "papers" || (s.section === "saved" && base.some((item) => item.section === "papers" && item.category === category)) ? paperCategoryDot(category) : categoryDot(category, key)}${esc(category)}</span>`;
   $("#app").innerHTML =
-    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p>已完成 ${finished} / ${base.length} 篇</p><p>收藏与学习进度保存在你的账号中。</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div><h1>${labels[s.section]}</h1><p class="eyebrow">${english[s.section]}</p></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
+    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p class="study-ratio">已完成 <span>${finished} / ${base.length}</span> 篇</p><p>收藏与学习进度保存在你的账号中。</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div class="page-title-main"><h1>${labels[s.section]}</h1><div class="masthead-sub"><p class="eyebrow">${english[s.section]}</p><span class="masthead-line" aria-hidden="true"></span><span class="masthead-tally" aria-hidden="true"><b id="masthead-num">00</b><em>ENTRIES</em></span></div></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
       s.section,
     )
       .map(
@@ -799,10 +850,13 @@ function renderList(s) {
     );
     const pages = Math.max(1, Math.ceil(visible.length / 18));
     s.page = Math.min(s.page, pages);
+    const mastheadNum = $("#masthead-num");
+    if (mastheadNum)
+      mastheadNum.textContent = String(visible.length).padStart(2, "0");
     $("#result-count").textContent =
       `${s.q ? "搜索结果 · " : ""}${visible.length.toLocaleString()} 篇内容${s.category ? " / " + s.category : ""}${s.tag ? " / 标签：" + s.tag : s.untagged ? " / 未打标签" : ""}`;
     $("#results").innerHTML = visible.length
-      ? `<div class="cards ${["learning", "papers"].includes(s.section) ? "grid-cards" : ""} ${s.section === "saved" ? "saved-cards" : ""}">${visible
+      ? `<div class="cards ${["learning", "papers"].includes(s.section) ? "grid-cards" : ""} ${s.section === "saved" ? "saved-cards" : ""}" style="--start:${(s.page - 1) * 18}">${visible
           .slice((s.page - 1) * 18, s.page * 18)
           .map((entry) =>
             entry.type === "external"
@@ -1009,6 +1063,8 @@ function bindLearningCreate() {
 }
 async function renderArticle(item, sequence) {
   destroyRichEditor();
+  cleanupTocSpy?.();
+  cleanupTocSpy = null;
   $("#app").innerHTML = '<main id="main" class="loading">正在打开内容…</main>';
   const response = await fetch(`/data/articles/${item.id}.json`);
   if (!response.ok) throw Error("内容文件未找到");
@@ -1029,7 +1085,7 @@ async function renderArticle(item, sequence) {
         `<details class="answer"><summary>查看参考答案</summary>${markdown(body.slice(answerAt))}</details>`
       : markdown(body);
   $("#app").innerHTML =
-    `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span><a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a><span> / 阅读</span></div><article class="article-card">${paper ? paper.html : `${["interview", "problems"].includes(item.section) ? documentTag(item) : categoryTag(labels[item.section])}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link"><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>复制链接</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body">${rendered}</div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><h2>我的练习草稿</h2><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article></main><aside class="toc"><div class="section-rule"></div><h3>本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
+    `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span><a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a><span> / 阅读</span></div><article class="article-card">${paper ? paper.html : `${documentTag(item)}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link">${articleAction("copy", "复制链接")}</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body">${rendered}</div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><div class="editor-head"><h2>我的练习草稿</h2><span class="editor-badge" aria-hidden="true">PYTHON<span class="editor-caret">▍</span></span></div><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article></main><aside class="toc"><div class="section-rule"></div><h3>CONTENTS · 本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
   if (item.section === "learning") {
     const layout = $(".detail-layout");
     layout.className = "layout learning-layout";
@@ -1090,6 +1146,7 @@ async function renderArticle(item, sequence) {
       }
     }
   }
+  const tocPairs = [];
   article.querySelectorAll("h1,h2,h3").forEach((h, i) => {
     h.id = "heading-" + i;
     const a = document.createElement("a");
@@ -1114,7 +1171,21 @@ async function renderArticle(item, sequence) {
       sync();
     }
     $("#toc-links").append(a);
+    tocPairs.push([h, a]);
   });
+  if (tocPairs.length) {
+    const syncToc = () => {
+      let active = tocPairs.find(([, a]) => !a.hidden)?.[1] || null;
+      for (const [h, a] of tocPairs) {
+        if (a.hidden) continue;
+        if (h.getBoundingClientRect().top <= 128) active = a;
+      }
+      for (const [, a] of tocPairs) a.classList.toggle("active", a === active);
+    };
+    window.addEventListener("scroll", syncToc, { passive: true });
+    syncToc();
+    cleanupTocSpy = () => window.removeEventListener("scroll", syncToc);
+  }
   article.querySelectorAll("table").forEach((t) => {
     const wrap = document.createElement("div");
     wrap.className = "table-scroll";
@@ -1124,12 +1195,21 @@ async function renderArticle(item, sequence) {
   article.querySelectorAll("pre").forEach((pre) => {
     const b = document.createElement("button");
     b.className = "copy-code";
-    b.textContent = "复制";
+    b.type = "button";
+    b.innerHTML = `${actionIcon("copy")}<span>COPY</span>`;
+    let copiedTimer;
     b.onclick = async () => {
       try {
         await navigator.clipboard.writeText(
           pre.querySelector("code")?.textContent || "",
         );
+        b.classList.add("copied");
+        b.querySelector("span").textContent = "COPIED";
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => {
+          b.classList.remove("copied");
+          b.querySelector("span").textContent = "COPY";
+        }, 1600);
         toast("代码已复制");
       } catch {
         toast("无法访问剪贴板，请手动选择代码");
@@ -1233,8 +1313,7 @@ async function renderArticle(item, sequence) {
   const deleteButton = document.createElement("button");
   deleteButton.id = "delete-document";
   deleteButton.className = "outline-button danger-button";
-  deleteButton.innerHTML =
-    '<svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"/></svg>删除文档';
+  deleteButton.innerHTML = articleAction("trash", "删除文档");
   if (item.personal || can("delete"))
     $(".article-actions").append(deleteButton);
   deleteButton.onclick = async () => {
@@ -1343,7 +1422,8 @@ async function renderArticle(item, sequence) {
           if (accepted) {
             progress[item.id] = new Date().toISOString();
             setStore("progress", progress);
-            $("#complete").textContent = "✓ 已学完";
+            $("#complete").innerHTML = articleAction("complete", "已学完");
+            $("#complete").setAttribute("aria-pressed", "true");
             $("#complete").classList.add("selected");
           }
         } catch {
@@ -1407,6 +1487,8 @@ async function render() {
     if (sequence === renderSequence)
       $("#app").innerHTML =
         `<main id="main" class="empty"><h2>内容暂时无法打开</h2><p>${esc(e.message)}</p><a href="/${s.section}">返回栏目</a></main>`;
+  } finally {
+    if (sequence === renderSequence) syncScrollIndicators();
   }
 }
 document.addEventListener("click", async (e) => {

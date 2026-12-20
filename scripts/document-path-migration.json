@@ -1,0 +1,446 @@
+[
+  {
+    "newPath": "01-学习路径/专项清单/Hot 100 专题学习清单.md",
+    "id": "1f0aee5c5755cef0",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN Hot 100 章节与练习导航.md"
+  },
+  {
+    "newPath": "01-学习路径/系统学习路线/刷题方法与十天备考安排.md",
+    "id": "74728ee680c6a0c2",
+    "createdAt": "2026-10-13T02:32:48+00:00",
+    "previousPath": "01-学习路径/CODEFUN 刷题方法与十天备考安排.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/Python 算法基础练习题单.md",
+    "id": "742adba1062ed1b1",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN Python 算法基础课题单.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/C++ 算法基础练习题单.md",
+    "id": "0b607682e1e6eb8d",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN C++ 算法基础课题单.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/Java 算法基础练习题单.md",
+    "id": "bdf79e6e175f4c8b",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN Java 算法基础课题单.md"
+  },
+  {
+    "newPath": "01-学习路径/系统学习路线/华为求职流程与备考路线.md",
+    "id": "29d9b38c4c9f941e",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN 华为求职流程与备考复习.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/算法岗备考阶段清单.md",
+    "id": "cdd83302f379b88b",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "01-学习路径/CODEFUN AI 算法冲刺班课程导航.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/AI 辅助编程工程练习清单.md",
+    "id": "5643d8077e470650",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "01-学习路径/CODEFUN AI Coding 工程练习目录.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/NumPy 入门与实战题单.md",
+    "id": "5c96f6628e5abc92",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN Numpy入门与实战.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/Hot 100 ACM 练习题单.md",
+    "id": "10c0f737cbc83164",
+    "createdAt": "2026-10-13T04:10:34+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN Hot 100 ACM 练习题单.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/笔试入门训练题单.md",
+    "id": "e08fd75098d8e673",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN 免费笔试训练营题单.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为面试手撕扩展题单.md",
+    "id": "c27ceba9f04eaa63",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN 华为手撕知识点题单.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/保研机考练习题单.md",
+    "id": "e4ab36b471e314f7",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN 保研机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/机器学习与大模型手撕题单.md",
+    "id": "4c9db1a79590dacb",
+    "createdAt": "2026-10-13T02:32:48+00:00",
+    "previousPath": "03-手撕题/专题合集/CODEFUN 算法岗手撕题单.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为面试手撕题单.md",
+    "id": "68d1e254d770ee98",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为手撕真题.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/字节跳动面试手撕题单.md",
+    "id": "cd18443a1772743e",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 字节跳动手撕真题题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/美团机考题单.md",
+    "id": "647495ecda5f950f",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 美团机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/阿里系机考题单.md",
+    "id": "a0b440c6f2957ad0",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 阿里系机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/字节跳动机考题单.md",
+    "id": "0c59bcddea1e5351",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 字节跳动机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/京东机考题单.md",
+    "id": "54a8a81c5abb3940",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 京东机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/科大讯飞机考题单.md",
+    "id": "d3207b0676272256",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 科大讯飞机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/拼多多机考题单.md",
+    "id": "fc6687f5e2014256",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 拼多多机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/米哈游机考题单.md",
+    "id": "549adfc742897938",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 米哈游机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/百度机考题单.md",
+    "id": "c2f799c01f5d30e8",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 百度机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/小红书机考题单.md",
+    "id": "5755c225f3ce9fc3",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 小红书机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/小米机考题单.md",
+    "id": "9d2a1b40aeb2d786",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 小米机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/饿了么机考题单.md",
+    "id": "398b4689eee65d7a",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 饿了么机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为 OD 机考题单（2026）.md",
+    "id": "a8294a605bf7707a",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为od最新题库(2026版).md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/携程机考题单.md",
+    "id": "204250eaf7c0a140",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 携程机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/滴滴机考题单.md",
+    "id": "0e96e2ce507dd3df",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 滴滴机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/荣耀机考题单.md",
+    "id": "a698071050ec8336",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 荣耀机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/虾皮机考题单.md",
+    "id": "1f4a0dd76e4c99e1",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 虾皮机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为 OD 机考题单（2025）.md",
+    "id": "314d7ac9abfc14da",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为od题库(2025版).md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/vivo 机考题单.md",
+    "id": "eab7590a50f0e67d",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN vivo机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/OPPO 机考题单.md",
+    "id": "d39efb315ea592c8",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN oppo机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/网易机考题单.md",
+    "id": "3899116733263405",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 网易题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/钉钉机考题单.md",
+    "id": "6669e847b13192a1",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 钉钉机考编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/中国电信机考题单.md",
+    "id": "c517f68861ae0d0b",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 中国电信编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/新凯来机考题单.md",
+    "id": "f36d028c5d2f012d",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 新凯来题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/中兴机考题单.md",
+    "id": "d1426c0bb2d62788",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 中兴编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/联想机考题单.md",
+    "id": "1e0ed26d05e5dc52",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 联想编程题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/中国移动机考题单.md",
+    "id": "dc6c383bcd217e40",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 中国移动机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/招银网络机考题单.md",
+    "id": "6bcee8aaf4a9c951",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 招银网络.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/招商银行机考题单.md",
+    "id": "74f438aaa7296be9",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 招商银行.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为 AI 方向校招机考题单.md",
+    "id": "e6fd798088d3a399",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为AI方向校招机考.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为非 AI 方向校招机考题单.md",
+    "id": "50cfdf722616ee00",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为非AI方向校招机考.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/DeepSeek 机考题单.md",
+    "id": "5c4f08c572ba851e",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN Deep Seek 机考题库.md"
+  },
+  {
+    "newPath": "03-手撕题/公司合集/华为校招机考题单.md",
+    "id": "495dcf612df89a2c",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "03-手撕题/公司合集/CODEFUN 华为校招机考题库.md"
+  },
+  {
+    "newPath": "notes/求职面经/华为通用软件开发面经与复习线索.md",
+    "id": "b658b9cf12c8cb85",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/综合/CODEFUN 华为通用软件开发面经线索.md"
+  },
+  {
+    "newPath": "notes/求职面经/华为 AI 与算法面经与复习线索.md",
+    "id": "88bc9433e7a39e51",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/综合/CODEFUN 华为AI 与算法面经线索.md"
+  },
+  {
+    "newPath": "notes/求职面经/华为嵌入式开发面经与复习线索.md",
+    "id": "6a7bdb8a2bb31653",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/综合/CODEFUN 华为嵌入式开发面经线索.md"
+  },
+  {
+    "newPath": "notes/求职面经/华为网络与通信面经与复习线索.md",
+    "id": "08aaab8f99d1106f",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/综合/CODEFUN 华为网络与通信面经线索.md"
+  },
+  {
+    "newPath": "notes/求职面经/华为测试与质量面经与复习线索.md",
+    "id": "a3ff331a06a5ae60",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/综合/CODEFUN 华为测试与质量面经线索.md"
+  },
+  {
+    "newPath": "notes/Algorithm/双指针与滑动窗口.md",
+    "id": "be894bf84ca6ffb3",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 双指针与滑动窗口复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/单调栈与前缀和.md",
+    "id": "0e0101067548ce1f",
+    "createdAt": "2026-10-13T02:32:48+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 单调栈与前缀和学习笔记.md"
+  },
+  {
+    "newPath": "03-手撕题/专题合集/机考题解算法检索.md",
+    "id": "3f0c4085297b7008",
+    "createdAt": "2026-10-13T04:14:42+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 可读题解算法索引.md"
+  },
+  {
+    "newPath": "01-学习路径/专项清单/算法与求职练习导航.md",
+    "id": "9dbf107773c26053",
+    "createdAt": "2026-10-13T02:32:48+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 学习资源与采集记录.md"
+  },
+  {
+    "newPath": "notes/Algorithm/哈希表与前缀计数.md",
+    "id": "1ae16a78f38acf8d",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 哈希表与前缀计数复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/数组变换与区间模型.md",
+    "id": "7a362f3d60045318",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 数组变换与区间模型复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/矩阵遍历与原地标记.md",
+    "id": "77184087d43c8c56",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 矩阵遍历与原地标记复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/栈与嵌套结构解析.md",
+    "id": "8a5f14cd33a3669d",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 栈与嵌套结构解析复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/堆、Top K 与数据流中位数.md",
+    "id": "b877766e11fe57a3",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 堆、Top K 与数据流中位数复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/二分查找与边界不变量.md",
+    "id": "6f238370ee6c7739",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 二分查找与边界不变量复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/二叉树、路径与搜索树.md",
+    "id": "f1dbe6626b449e66",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 二叉树、路径与搜索树复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/贪心选择与可达边界.md",
+    "id": "05d03011986c0bea",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 贪心选择与可达边界复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/组合、排列与搜索回溯.md",
+    "id": "6cb1fe53788cc942",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 组合、排列与搜索回溯复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/动态规划与背包模型.md",
+    "id": "d7447e84a1936b55",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 动态规划与背包模型复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/图、BFS 与拓扑排序.md",
+    "id": "a2c7a147fab8e405",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 图、BFS 与拓扑排序复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/阶乘尾零与质因数计数.md",
+    "id": "88af19c0e7b81947",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 阶乘尾零与质因数计数复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/链表指针、环与结构变换.md",
+    "id": "a6e8fc76e1b7c5c1",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 链表指针、环与结构变换复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/异或、投票与排列技巧.md",
+    "id": "5b663ba80d2fd8c6",
+    "createdAt": "2026-10-13T03:22:18+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 异或、投票与排列技巧复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/ACM 数据结构读入与构建.md",
+    "id": "b8d58920950aade9",
+    "createdAt": "2026-10-13T03:25:20+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN ACM 数据结构读入与构建.md"
+  },
+  {
+    "newPath": "notes/Algorithm/笔试入门解题模型.md",
+    "id": "ebbd16ced3d34c3c",
+    "createdAt": "2026-10-13T03:44:02+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN 免费训练营解题模型复习.md"
+  },
+  {
+    "newPath": "notes/Algorithm/ACM 模式与输入输出训练.md",
+    "id": "74de6fe939b4ac52",
+    "createdAt": "2026-10-13T02:32:48+00:00",
+    "previousPath": "notes/Algorithm/CODEFUN ACM 模式与输入输出训练.md"
+  }
+]

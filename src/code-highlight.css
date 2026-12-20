@@ -1,85 +1,98 @@
+/* 1-Bit Architectural Syntax Highlighting for Inverted Code Plates */
 :root {
-  --code: #f6f8fa;
-  --code-text: #24292f;
-  --syntax-comment: #6e7781;
-  --syntax-keyword: #cf222e;
-  --syntax-string: #0a3069;
-  --syntax-number: #0550ae;
-  --syntax-title: #8250df;
-  --syntax-variable: #953800;
+  --code-plate-bg: #0b0b0b;
+  --code-plate-fg: #e8e8e3;
+  --syntax-comment: #767670;
+  --syntax-keyword: #ffffff;
+  --syntax-string: #c8c8c2;
+  --syntax-number: #ffffff;
+  --syntax-title: #ffffff;
+  --syntax-variable: #dcdcd6;
 }
+
 body.dark {
-  --code: #0c1118;
-  --code-text: #e6edf3;
-  --syntax-comment: #8b949e;
-  --syntax-keyword: #ff7b72;
-  --syntax-string: #a5d6ff;
-  --syntax-number: #79c0ff;
-  --syntax-title: #d2a8ff;
-  --syntax-variable: #ffa657;
+  --code-plate-bg: #050506;
+  --code-plate-fg: #e6e6e1;
 }
+
 .prose pre {
-  background: var(--code);
-  color: var(--code-text);
+  background: var(--code-plate-bg);
+  color: var(--code-plate-fg);
   border: 1px solid var(--line);
 }
+
+body:not(.dark) .prose pre {
+  border-color: var(--ink);
+}
+
 .prose pre code {
-  color: var(--code-text);
+  color: var(--code-plate-fg);
 }
-.prose .copy-code {
-  background: var(--surface);
-  color: var(--muted);
-  border-color: var(--line);
-}
-.prose .copy-code:hover {
-  color: var(--text);
-  background: var(--soft);
-}
+
 .editor textarea {
-  color: var(--code-text);
+  color: var(--code-plate-fg);
 }
+
 .hljs-comment,
 .hljs-quote {
   color: var(--syntax-comment);
   font-style: italic;
 }
+
 .hljs-keyword,
 .hljs-doctag,
 .hljs-template-tag,
 .hljs-type {
   color: var(--syntax-keyword);
+  font-weight: 700;
 }
+
 .hljs-string,
 .hljs-regexp,
 .hljs-meta .hljs-string {
   color: var(--syntax-string);
+  font-style: italic;
 }
+
 .hljs-number,
 .hljs-literal,
 .hljs-built_in,
 .hljs-attr,
 .hljs-symbol {
   color: var(--syntax-number);
+  text-decoration: underline dotted color-mix(in srgb, #fff 45%, transparent);
+  text-underline-offset: 3px;
 }
+
 .hljs-title,
 .hljs-section {
   color: var(--syntax-title);
+  font-weight: 600;
+  text-decoration: underline solid color-mix(in srgb, #fff 38%, transparent);
+  text-underline-offset: 3px;
 }
+
 .hljs-variable,
 .hljs-template-variable,
 .hljs-attribute,
 .hljs-meta {
   color: var(--syntax-variable);
 }
+
 .hljs-addition {
-  color: #1a7f37;
+  color: #ffffff;
+  background: rgb(255 255 255 / 12%);
 }
+
 .hljs-deletion {
-  color: var(--syntax-keyword);
+  color: #a8a8a2;
+  text-decoration: line-through;
 }
+
 .hljs-emphasis {
   font-style: italic;
 }
+
 .hljs-strong {
   font-weight: 700;
 }

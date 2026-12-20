@@ -1,3 +1,4 @@
+import { actionIcon } from "./article-action.js";
 import { paperCategoryBadge } from "./paper-category.js";
 
 const escapeHtml = (value) =>
@@ -45,7 +46,7 @@ export function paperHeader(item, source) {
     parts.push(`<time datetime="${date}">${date.replaceAll("-", "/")}</time>`);
   if (arxiv)
     parts.push(
-      `<a href="https://arxiv.org/abs/${arxiv}" target="_blank" rel="noopener noreferrer">arXiv:${arxiv}</a><button class="paper-copy-id" type="button" data-arxiv="${arxiv}" aria-label="复制 arXiv 编号" title="复制 arXiv 编号">⧉</button>`,
+      `<span class="paper-arxiv-group"><a href="https://arxiv.org/abs/${arxiv}" target="_blank" rel="noopener noreferrer">arXiv:${arxiv}</a><button class="paper-copy-id" type="button" data-arxiv="${arxiv}" aria-label="复制 arXiv 编号" title="复制 arXiv 编号">${actionIcon("copy")}</button></span>`,
     );
   if (authors)
     parts.push(`<span class="paper-authors">${escapeHtml(authors)}</span>`);

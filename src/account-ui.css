@@ -1,188 +1,485 @@
+/* ==========================================================================
+   Split-Screen Editorial Login Poster & Account UI
+   ========================================================================== */
+
 .login-page {
   display: grid;
-  place-items: center;
-  min-height: calc(100dvh - 110px);
-  padding: 28px 18px;
+  grid-template-columns: 1.08fr 1fr;
+  min-height: calc(100dvh - 64px);
 }
-.login-card {
-  width: min(400px, 100%);
-  padding: 32px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
+
+/* Left Ink Poster with 1-bit Halftone Hand Mark */
+.login-poster {
+  position: relative;
+  overflow: hidden;
+  background: var(--invert-bg);
+  color: var(--invert-fg);
+  padding: 40px 44px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid var(--ink);
+}
+
+/* Halftone 280px hand silhouette bleeding off bottom-left corner */
+.login-poster::before {
+  content: "";
+  position: absolute;
+  left: -26px;
+  bottom: 42px;
+  width: 280px;
+  height: 280px;
+  background-image: radial-gradient(
+    var(--invert-fg) 1.35px,
+    transparent 1.55px
+  );
+  background-size: 6px 6px;
+  opacity: 0.28;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg transform='translate(1 -1.5)' fill='%23000'%3E%3Cpath d='M23 35V14.5a3.5 3.5 0 0 1 7 0V33h13V17.5a3.5 3.5 0 0 1 7 0v23c0 8.2-5.2 13.5-13.5 13.5H32c-5.2 0-8.6-2.2-11.8-6.4L11 34.5c-2.6-3.7 2.2-7.5 5.2-4.4L23 37Z'/%3E%3C/g%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg transform='translate(1 -1.5)' fill='%23000'%3E%3Cpath d='M23 35V14.5a3.5 3.5 0 0 1 7 0V33h13V17.5a3.5 3.5 0 0 1 7 0v23c0 8.2-5.2 13.5-13.5 13.5H32c-5.2 0-8.6-2.2-11.8-6.4L11 34.5c-2.6-3.7 2.2-7.5 5.2-4.4L23 37Z'/%3E%3C/g%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.login-poster-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.login-poster-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: color-mix(in srgb, var(--invert-fg) 68%, transparent);
+}
+
+.login-poster-vertical {
+  writing-mode: vertical-rl;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.45em;
+  color: color-mix(in srgb, var(--invert-fg) 82%, transparent);
+}
+
+.login-poster-title {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: clamp(50px, 6.2vw, 96px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+  margin: auto 0;
+  padding: 28px 0;
+}
+
+.login-poster-index {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--invert-fg) 22%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--invert-fg) 68%, transparent);
+}
+
+/* Right Paper Panel with the Single Sculptural Offset Plate */
+.login-panel {
   display: grid;
-  gap: 20px;
+  place-items: center;
+  padding: 40px 32px;
+  background: var(--paper);
 }
-.login-card h1 {
-  font-size: 26px;
-  margin: 0;
+
+.login-card {
+  width: min(410px, 100%);
+  padding: 36px 34px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: 10px 10px 0 var(--ink);
+  display: grid;
+  gap: 22px;
 }
+
+body.yellow-theme .login-card {
+  box-shadow: 10px 10px 0 var(--seal);
+}
+
 .login-card .eyebrow {
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
   margin: 0;
 }
-.login-card label,
+
+.login-card h1 {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  margin: -10px 0 4px;
+  color: var(--ink);
+}
+
+.login-card label {
+  display: grid;
+  gap: 6px;
+}
+
+.login-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.login-card input {
+  width: 100%;
+  height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  transition: border-bottom-width 120ms var(--ease);
+}
+
+.login-card input:focus-visible {
+  outline: none;
+  border-bottom-width: 3px;
+}
+
+.login-submit {
+  width: 100%;
+  min-height: var(--size-xl);
+  padding: 0 18px;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
+.login-submit .action-icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  transition: transform 180ms var(--ease);
+}
+
+.login-submit:hover:not(:disabled) .action-icon {
+  transform: translateX(4px);
+}
+
 .account-form > label {
   display: grid;
-  gap: 8px;
-  font-size: 14px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
-.login-card input,
+
 .account-form input:not([type="checkbox"]) {
   width: 100%;
-  padding: 11px;
+  height: var(--size-lg);
+  padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--surface);
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
 }
-.account-error {
-  color: #c44;
-  margin: 0;
-  min-height: 1em;
-  font-size: 14px;
+
+.account-form input:not([type="checkbox"]):focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--ink);
 }
+
+.account-error {
+  color: var(--signal);
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Account Menu Dropdown */
 .account-menu {
   position: relative;
 }
+
 .account-dropdown {
   position: absolute;
   right: 0;
-  top: calc(100% + 10px);
+  top: calc(100% + 6px);
   z-index: 200;
-  min-width: 180px;
-  padding: 8px;
+  min-width: 188px;
+  padding: 6px;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 10px 35px #0002;
+  border: 1px solid var(--ink);
+  border-radius: 0;
 }
+
 .account-dropdown strong {
   display: block;
-  padding: 10px;
-  font-size: 13px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12px;
   color: var(--muted);
 }
+
 .account-dropdown button {
   display: block;
   width: 100%;
-  padding: 11px;
+  min-height: var(--size-md);
+  padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 0;
   text-align: left;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   cursor: pointer;
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  transition:
+    background 140ms var(--ease),
+    color 140ms var(--ease);
 }
+
 .account-dropdown button:hover {
-  background: var(--soft);
+  background: var(--invert-bg);
+  color: var(--invert-fg);
 }
+
+.account-dropdown[hidden],
+.rebuild-button[hidden] {
+  display: none !important;
+}
+
+/* Account & Users Dialogs */
 .account-dialog {
   width: min(480px, calc(100vw - 28px));
   max-width: none;
   max-height: calc(100dvh - 28px);
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 28px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
   background: var(--surface);
   color: var(--text);
 }
+
 .account-dialog::backdrop {
-  background: #0006;
+  background: rgb(10 10 10 / 52%);
+  backdrop-filter: grayscale(1) blur(2px);
 }
+
 .account-dialog-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 20px;
+  padding-bottom: 16px;
   margin-bottom: 20px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) bottom / 100% 2px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) bottom 5px left / 100% 1px no-repeat;
 }
+
 .account-dialog-head h2 {
   margin: 0;
   font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
+
 .account-form {
   display: grid;
   gap: 18px;
 }
+
 .users-dialog {
   width: min(920px, calc(100vw - 28px));
 }
+
 .users-layout {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: 188px minmax(0, 1fr);
   gap: 24px;
 }
+
 .user-list {
   display: grid;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 14px;
 }
+
 .user-list button {
-  padding: 12px;
+  padding: 10px 12px;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  color: var(--text);
+  border-radius: 0;
+  color: var(--ink);
   background: var(--surface);
   font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background 140ms var(--ease),
+    color 140ms var(--ease),
+    border-color 140ms var(--ease);
 }
+
+.user-list button:hover {
+  border-color: var(--ink);
+  background: var(--soft);
+}
+
 .user-list small {
   display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
   color: var(--muted);
-  margin-top: 5px;
+  margin-top: 4px;
 }
+
 .account-form h3 {
   margin: 0;
+  font-size: 18px;
+  color: var(--ink);
 }
+
 .account-form fieldset {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 14px;
   min-width: 0;
 }
+
+.account-form legend {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding: 0 6px;
+}
+
 .account-form .account-check {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
 }
+
+.account-form input[type="checkbox"] {
+  accent-color: var(--ink);
+}
+
 .document-permissions {
   display: flex;
   gap: 18px;
   flex-wrap: wrap;
 }
+
 .visibility-categories {
-  max-height: 310px;
+  max-height: 300px;
   overflow: auto;
   display: grid;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 12px;
 }
+
 .visibility-categories details {
-  padding: 10px;
-  background: var(--soft);
-  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0;
 }
+
 .visibility-categories summary {
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   cursor: pointer;
 }
-.visibility-categories .account-check {
-  margin: 6px 0;
+
+.visibility-categories summary .visibility-section {
+  display: inline-flex;
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
 }
+
+.visibility-categories details > .account-check {
+  margin: 6px 0 6px 22px;
+}
+
 .account-form-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
+
 .signed-out #nav {
   display: none;
 }
+
+@media (max-width: 899px) {
+  .login-page {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .login-poster {
+    min-height: 196px;
+    padding: 24px 20px 20px;
+    border-right: 0;
+    border-bottom: 1px solid var(--ink);
+  }
+  .login-poster::before {
+    width: 160px;
+    height: 160px;
+    left: auto;
+    right: -12px;
+    bottom: -16px;
+    opacity: 0.2;
+  }
+  .login-poster-vertical {
+    display: none;
+  }
+  .login-poster-title {
+    font-size: 40px;
+    padding: 14px 0 12px;
+  }
+  .login-panel {
+    padding: 28px 18px 40px;
+  }
+  .login-card {
+    padding: 26px 22px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+}
+
 @media (max-width: 700px) {
   .users-layout {
     grid-template-columns: 1fr;
@@ -192,30 +489,12 @@
     overflow: auto;
   }
   .user-list button {
-    min-width: 110px;
+    min-width: 112px;
   }
   .account-dialog {
     padding: 18px;
   }
-  .login-card {
-    padding: 24px;
-  }
   .document-permissions {
     gap: 10px;
   }
-}
-.account-dropdown[hidden],
-.rebuild-button[hidden] {
-  display: none !important;
-}
-
-.visibility-categories summary .visibility-section {
-  display: inline-flex;
-  margin: 0;
-  font-weight: 600;
-  color: var(--text);
-  cursor: pointer;
-}
-.visibility-categories details > .account-check {
-  margin-left: 22px;
 }

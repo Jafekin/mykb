@@ -46,7 +46,13 @@ await build({
     },
   ],
 });
-for (const name of ["index.html", "style.css", "favicon.svg", "logo.svg"])
+for (const name of [
+  "index.html",
+  "style.css",
+  "favicon.svg",
+  "logo.svg",
+  "logo-mark.svg",
+])
   await cp(`src/${name}`, `dist/${name}`);
 await cp("src/logo-warm.svg", "dist/assets/logo-warm.svg");
 try {
