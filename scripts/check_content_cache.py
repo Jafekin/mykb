@@ -115,6 +115,41 @@ class CacheTests(unittest.TestCase):
         (paper.parent / '.DS_Store').write_text('ignored')
         self.assertTrue(self.build()['cached'])
 
+    def test_news_section_indexing_and_assets(self):
+        news = self.root / 'knowledge-base/新闻/行业动态/brief.md'
+        asset = news.parent / 'assets/cover.png'
+        asset.parent.mkdir(parents=True)
+        news.write_text(
+            '# AI News\n\n'
+            '**发布时间**：2026-12-20 14:30  \n'
+            '**公司**：OpenAI、Anthropic  \n'
+            '**标签**：模型发布、Agent  \n'
+            '**来源**：[Official Blog](https://example.com/post)\n\n'
+            '**一句话摘要**：关键发布摘要。\n\n'
+            '![cover](assets/cover.png)\n'
+        )
+        asset.write_bytes(b'news-png')
+        self.build()
+        item = next(item for item in self.index()['items'] if item['section'] == 'news')
+        self.assertEqual(item['category'], '行业动态')
+        self.assertEqual(item['path'], '05-新闻/行业动态/brief.md')
+        self.assertEqual(item['date'], '2026-12-20 14:30')
+        self.assertEqual(item['createdAt'], '2026-12-20T14:30:00+08:00')
+        self.assertEqual(item['companies'], ['OpenAI', 'Anthropic'])
+        self.assertEqual(item['tags'], ['模型发布', 'Agent'])
+        self.assertEqual(item['source'], 'Official Blog')
+        self.assertEqual(item['sourceUrl'], 'https://example.com/post')
+        self.assertEqual(item['excerpt'], '关键发布摘要。')
+        output = self.root / 'dist/content-files/05-新闻/行业动态/assets/cover.png'
+        self.assertEqual(output.read_bytes(), b'news-png')
+        self.assertTrue(self.build()['cached'])
+        news.write_text('# AI News\n\n**发布时间**：2026-12-21 09:05\n**公司**：DeepSeek\n')
+        self.build()
+        updated = next(item for item in self.index()['items'] if item['section'] == 'news')
+        self.assertEqual(updated['date'], '2026-12-21 09:05')
+        self.assertEqual(updated['createdAt'], '2026-12-21T09:05:00+08:00')
+        self.assertEqual(updated['companies'], ['DeepSeek'])
+
     def test_force_rebuild(self):
         before = self.index()['generatedAt']
         self.build('--force')

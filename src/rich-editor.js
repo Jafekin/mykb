@@ -1,6 +1,5 @@
 import { articleAction } from "./article-action.js";
 import { loadEditor } from "./editor-loader.js";
-import "@toast-ui/editor/dist/toastui-editor.css";
 import "./rich-editor.css";
 
 let current;

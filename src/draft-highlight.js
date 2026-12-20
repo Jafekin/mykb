@@ -1,5 +1,4 @@
 import hljs from "highlight.js/lib/common";
-import "./draft-highlight.css";
 
 export function mountDraftHighlight(textarea) {
   const wrapper = document.createElement("div");

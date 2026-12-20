@@ -33,6 +33,10 @@ class TitleTests(unittest.TestCase):
     def test_indented_code(self):
         self.assertEqual(article_title('    # code\n\n## Real title', 'fallback'), 'Real title')
 
+    def test_news_inline_summary_excerpt(self):
+        body = '# News\n\n**发布时间**：2026-12-20 14:30  \n**公司**：OpenAI  \n**标签**：Agent  \n**来源**：[Blog](https://example.com)\n\n**一句话摘要**：核心进展与关键数字。\n\n## 事件详情\n更多内容'
+        self.assertEqual(article_excerpt(body, prefer_summary=True), '核心进展与关键数字。')
+
 
 if __name__ == '__main__':
     unittest.main()

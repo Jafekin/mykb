@@ -1,5 +1,5 @@
 import "./account-ui.css";
-import { mountLoginWave } from "./login-wave.js";
+import { clearIndexCache } from "./index-cache.js";
 const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -10,11 +10,13 @@ const esc = (value) =>
   );
 const labels = {
   notes: "笔记",
+  papers: "最新论文",
+  news: "新闻",
+  learning: "学习路径",
   interview: "面试题",
   problems: "手撕题",
-  learning: "学习路径",
-  papers: "最新论文",
 };
+const wholeSections = new Set(["news"]);
 export async function api(path, body) {
   const response = await fetch(
     path,
@@ -40,26 +42,52 @@ function posterLines(siteName) {
   words[words.length - 1] = /[.。!！?？]$/.test(last) ? last : last + ".";
   return words;
 }
-export async function requireSession(siteName = "MyKB") {
-  let user;
-  try {
-    user = (await api("/api/auth/me")).user;
-  } catch {}
+export async function requireSession(siteName = "MyKB", bootstrap = null) {
+  let user = bootstrap ? bootstrap.user : undefined;
+  let guestEnabled = Boolean(bootstrap?.guestEnabled);
+  let state = bootstrap?.user ? bootstrap.state : undefined;
+  let meta = bootstrap?.user
+    ? {
+        profile: bootstrap.profile,
+        visibleSections: bootstrap.visibleSections,
+        sectionCounts: bootstrap.sectionCounts,
+        indexVersion: bootstrap.indexVersion,
+      }
+    : null;
+  if (user === undefined) {
+    try {
+      const me = await api("/api/auth/me");
+      user = me.user;
+      guestEnabled = Boolean(me.guestEnabled || user?.guest);
+    } catch {
+      user = null;
+    }
+  }
+  let justLoggedIn = false;
   if (!user) {
+    clearIndexCache().catch(() => {});
     const titleHtml = posterLines(siteName)
       .map((line) => `<span>${esc(line)}</span>`)
       .join("");
     document.body.classList.add("signed-out");
     document.querySelector("#nav").replaceChildren();
     document.querySelector("#app").innerHTML =
-      `<main class="login-page" id="main"><section class="login-poster" aria-hidden="true"><div class="login-poster-center"><div class="login-poster-title">${titleHtml}</div><div class="login-poster-meta"><span class="login-poster-rule"></span><span>PRIVATE MARKDOWN ARCHIVE</span><span>ED. 2026</span></div></div><div class="login-poster-index"><span>01 NOTE</span><span>02 PAPERS</span><span>03 PATHS</span><span>04 INTERVIEW</span><span>05 CODE</span><span>06 SAVED</span></div></section>`;
+      `<main class="login-page" id="main"><section class="login-poster" aria-hidden="true"><div class="login-poster-center"><div class="login-poster-title">${titleHtml}</div><div class="login-poster-meta"><span class="login-poster-rule"></span><span>PRIVATE MARKDOWN ARCHIVE</span><span>ED. 2026</span></div></div><div class="login-poster-index"><span>01 NOTE</span><span>02 PAPERS</span><span>03 NEWS</span><span>04 PATHS</span><span>05 INTERVIEW</span><span>06 CODE</span><span>07 SAVED</span></div></section>`;
     const loginPage = document.querySelector(".login-page");
+    const guestBackLink = guestEnabled
+      ? '<a class="login-guest-back" href="/">← 返回主页（游客浏览）</a>'
+      : "";
     loginPage.insertAdjacentHTML(
       "beforeend",
-      `<section class="login-panel"><form class="login-card"><p class="eyebrow">SIGN IN</p><h1>登录知识库</h1><label><span class="login-label">USERNAME</span><input name="username" required autocomplete="username" maxlength="40" autofocus></label><label><span class="login-label">PASSWORD</span><input name="password" type="password" required autocomplete="current-password" maxlength="256"></label><p class="account-error" role="alert"></p><button class="primary-button login-submit" type="submit"><span>SIGN IN</span><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></form></section>`,
+      `<section class="login-panel"><form class="login-card"><p class="eyebrow">SIGN IN</p><h1>登录知识库</h1><label><span class="login-label">USERNAME</span><input name="username" required autocomplete="username" maxlength="40" autofocus></label><label><span class="login-label">PASSWORD</span><input name="password" type="password" required autocomplete="current-password" maxlength="256"></label><p class="account-error" role="alert"></p><button class="primary-button login-submit" type="submit"><span>SIGN IN</span><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>${guestBackLink}</form></section>`,
     );
-    mountLoginWave(loginPage);
-    user = await new Promise((resolve) => {
+    let loginWave = null;
+    import("./login-wave.js")
+      .then(({ mountLoginWave }) => {
+        if (loginPage.isConnected) loginWave = mountLoginWave(loginPage);
+      })
+      .catch(() => {});
+    const loginResult = await new Promise((resolve) => {
       const form = document.querySelector(".login-card");
       form.onsubmit = async (event) => {
         event.preventDefault();
@@ -70,7 +98,7 @@ export async function requireSession(siteName = "MyKB") {
             username: form.elements.namedItem("username").value,
             password: form.elements.namedItem("password").value,
           });
-          resolve(result.user);
+          resolve(result);
         } catch (error) {
           form.querySelector("[role=alert]").textContent = error.message;
         } finally {
@@ -78,10 +106,21 @@ export async function requireSession(siteName = "MyKB") {
         }
       };
     });
-    document.body.classList.remove("signed-out");
+    loginWave?.destroy?.();
+    loginWave = null;
+    justLoggedIn = true;
+    user = loginResult.user;
+    guestEnabled = Boolean(loginResult.guestEnabled ?? guestEnabled);
+    state = loginResult.state;
+    meta = {
+      profile: loginResult.profile,
+      visibleSections: loginResult.visibleSections,
+      sectionCounts: loginResult.sectionCounts,
+      indexVersion: loginResult.indexVersion,
+    };
   }
-  const state = await api("/api/state");
-  if (user.admin && user.id === 1 && !state.legacyImported) {
+  if (!state) state = user.guest ? {} : await api("/api/state");
+  if (!user.guest && user.admin && user.id === 1 && !state.legacyImported) {
     const legacy = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -129,9 +168,25 @@ export async function requireSession(siteName = "MyKB") {
     }
   }
 
-  return { user, state };
+  return { user, state, justLoggedIn, guestEnabled, ...(meta || {}) };
 }
-export function mountAccountMenu(user, actions, beforeLogout) {
+export function mountLoginButton(actions) {
+  const link = document.createElement("a");
+  link.id = "login-button";
+  link.className = "header-login-button";
+  link.href = "/login";
+  link.setAttribute("aria-label", "登录账号");
+  link.title = "登录账号";
+  link.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>登录</span>';
+  actions.append(link);
+}
+export function mountAccountMenu(
+  user,
+  actions,
+  beforeLogout,
+  guestEnabled = false,
+) {
   const container = document.createElement("div");
   container.className = "account-menu";
   const icon = user.admin
@@ -167,8 +222,10 @@ export function mountAccountMenu(user, actions, beforeLogout) {
   container.querySelector("#logout").onclick = async () => {
     try {
       await beforeLogout();
+      await clearIndexCache();
       await api("/api/auth/logout", {});
-      location.reload();
+      if (guestEnabled) location.assign("/");
+      else location.reload();
     } catch (error) {
       alert(error.message);
     }
@@ -198,7 +255,8 @@ function openPassword() {
         currentPassword: form.elements.namedItem("current").value,
         password: form.elements.namedItem("password").value,
       });
-      location.reload();
+      await clearIndexCache().catch(() => {});
+      location.assign("/login");
     } catch (error) {
       form.querySelector("[role=alert]").textContent = error.message;
     } finally {
@@ -213,7 +271,7 @@ async function openUsers(actor) {
   try {
     const data = await api("/api/admin/users");
     const draw = () => {
-      body.innerHTML = `<div class="users-layout"><aside><button class="primary-button" id="add-user">＋ 添加用户</button><div class="user-list">${data.users.map((user) => `<button type="button" data-user="${user.id}">${esc(user.username)}<small>${user.admin ? "管理员" : "普通用户"}</small></button>`).join("")}</div></aside><section id="user-settings"></section></div>`;
+      body.innerHTML = `<div class="users-layout"><aside><button class="primary-button" id="add-user">＋ 添加用户</button><div class="user-list">${data.users.map((user) => `<button type="button" data-user="${user.id}">${esc(user.username)}<small>${user.admin ? "管理员" : user.username === "Tourist" ? "游客权限模板" : "普通用户"}</small></button>`).join("")}</div></aside><section id="user-settings"></section></div>`;
       body.querySelector("#add-user").onclick = () => edit(null);
       body
         .querySelectorAll("[data-user]")
@@ -231,7 +289,7 @@ async function openUsers(actor) {
     function edit(user) {
       const permissions = user?.permissions || { visible: null },
         panel = body.querySelector("#user-settings");
-      panel.innerHTML = `<form class="account-form"><h3>${user ? "编辑 " + esc(user.username) : "添加用户"}</h3>${user ? "" : '<label>用户名<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\\-]+" autocomplete="off"></label>'}<label>${user ? "重设密码（留空不修改）" : "密码"}<input name="password" type="password" ${user ? "" : "required"} minlength="10" maxlength="256" autocomplete="new-password" placeholder="至少 10 位"></label><label class="account-check"><input name="admin" type="checkbox" ${user?.admin ? "checked" : ""} ${user?.id === actor.id ? "disabled" : ""}>管理员（所有权限）</label><fieldset class="document-permissions"><legend>文档操作权限</legend>${[
+      panel.innerHTML = `<form class="account-form"><h3>${user ? "编辑 " + esc(user.username) : "添加用户"}</h3>${user?.username === "Tourist" ? '<p class="account-hint">未登录游客的默认访问权限与此账号的分类可见性保持一致（游客始终为只读）。</p>' : ""}${user ? "" : '<label>用户名<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\\-]+" autocomplete="off"></label>'}<label>${user ? "重设密码（留空不修改）" : "密码"}<input name="password" type="password" ${user ? "" : "required"} minlength="10" maxlength="256" autocomplete="new-password" placeholder="至少 10 位"></label><label class="account-check"><input name="admin" type="checkbox" ${user?.admin ? "checked" : ""} ${user?.id === actor.id ? "disabled" : ""}>管理员（所有权限）</label><fieldset class="document-permissions"><legend>文档操作权限</legend>${[
         ["create", "新建文档"],
         ["edit", "编辑文档"],
         ["delete", "删除文档"],
@@ -245,16 +303,24 @@ async function openUsers(actor) {
         )}</fieldset><fieldset class="visibility-permissions"><legend>文章分类可见性</legend><label class="account-check"><input type="checkbox" name="allVisible" ${permissions.visible === null ? "checked" : ""}>全部分类（包含今后新增的分类）</label><div class="visibility-categories">${Object.entries(
         labels,
       )
-        .map(
-          ([section, label]) =>
-            `<details open><summary><label class="account-check visibility-section"><input type="checkbox" data-visible-section="${section}" aria-label="${label}全部分类">${label}</label></summary>${data.categories
-              .filter((category) => category.section === section)
-              .map(
-                (category) =>
-                  `<label class="account-check"><input type="checkbox" name="visible" value="${esc(category.key)}" ${permissions.visible === null || permissions.visible?.includes(category.key) ? "checked" : ""}>${esc(category.category)}</label>`,
-              )
-              .join("")}</details>`,
-        )
+        .map(([section, label]) => {
+          if (wholeSections.has(section)) {
+            const checked =
+              permissions.visible === null ||
+              permissions.visible?.some(
+                (entry) =>
+                  entry === `${section}::*` || entry.startsWith(`${section}::`),
+              );
+            return `<div class="visibility-whole-section"><label class="account-check visibility-section"><input type="checkbox" name="visible" value="${section}::*" data-whole-section="${section}" ${checked ? "checked" : ""}>${label}</label></div>`;
+          }
+          return `<details open><summary><label class="account-check visibility-section"><input type="checkbox" data-visible-section="${section}" aria-label="${label}全部分类">${label}</label></summary>${data.categories
+            .filter((category) => category.section === section)
+            .map(
+              (category) =>
+                `<label class="account-check"><input type="checkbox" name="visible" value="${esc(category.key)}" ${permissions.visible === null || permissions.visible?.includes(category.key) ? "checked" : ""}>${esc(category.category)}</label>`,
+            )
+            .join("")}</details>`;
+        })
         .join(
           "",
         )}</div></fieldset><p class="account-error" role="alert"></p><div class="account-form-actions"><button class="primary-button" type="submit">保存设置</button>${user && user.id !== actor.id ? '<button type="button" class="outline-button danger-button" id="remove-user">删除用户</button>' : ""}</div></form>`;

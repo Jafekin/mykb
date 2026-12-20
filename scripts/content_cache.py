@@ -23,8 +23,18 @@ def source_signature(sections):
 
 
 def cache_matches(index, signature):
+    path = Path(index)
     try:
-        return json.loads(Path(index).read_text())['sourceSignature'] == signature
+        with path.open('rb') as handle:
+            head = handle.read(4096).decode('utf-8', errors='ignore')
+        marker = '"sourceSignature":"'
+        pos = head.find(marker)
+        if pos >= 0:
+            start = pos + len(marker)
+            end = head.find('"', start)
+            if end > start:
+                return head[start:end] == signature
+        return json.loads(path.read_text(encoding='utf-8'))['sourceSignature'] == signature
     except (OSError, ValueError, KeyError):
         return False
 

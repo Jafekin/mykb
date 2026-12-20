@@ -30,11 +30,15 @@ def item(row):
 
 
 def list_items(user):
+    if not user or user.get('guest'):
+        return []
     with accounts.connect() as conn:
         return [item(row) for row in conn.execute('SELECT * FROM personal_documents WHERE user_id=? ORDER BY created DESC', (user['id'],))]
 
 
 def read(user, identity):
+    if not user or user.get('guest'):
+        return 404, {'message': '文档不存在'}
     with accounts.connect() as conn:
         row = conn.execute('SELECT * FROM personal_documents WHERE user_id=? AND id=?', (user['id'], identity)).fetchone()
     if not row:

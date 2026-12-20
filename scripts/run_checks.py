@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix='mykb-checks-') as temporary:
         asset_path.write_bytes(png_fixture)
         (paper_dir/doc_name).write_text(f'# {title}\n\n![示例图](assets/{asset_name})\n')
     run('python3','scripts/import_content.py')
+    run('python3','scripts/check_home_parity.py')
     run('node','scripts/build.mjs')
     with (root/'server.log').open('w+') as log:
         server=subprocess.Popen(['python3','scripts/serve.py','--host','127.0.0.1','--port',str(port)],cwd=root,env=env,stdout=log,stderr=log)

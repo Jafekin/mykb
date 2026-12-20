@@ -3,10 +3,11 @@ import { documentTemplate } from "./document-templates.js";
 
 const labels = {
   notes: "笔记",
+  papers: "最新论文",
+  news: "新闻",
+  learning: "学习路径",
   interview: "面试题",
   problems: "手撕题",
-  learning: "学习路径",
-  papers: "最新论文",
 };
 export async function openNewDocument(index, section, category, onCreated) {
   const Editor = await loadEditor();

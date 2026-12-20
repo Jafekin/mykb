@@ -1,5 +1,6 @@
 """Internal static server and sandboxed Python judge."""
-import argparse, collections, hashlib, json, os, re, resource, shutil, sys, subprocess, tempfile, threading, time
+import argparse, collections, hashlib, html as html_lib, json, os, re, resource, shutil, sys, subprocess, tempfile, threading, time
+from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit, unquote, urljoin, parse_qs, quote
@@ -20,37 +21,388 @@ SECTION_SOURCES = {
     "problems": (CONTENT_SOURCE / "手撕题", "03-手撕题"),
     "learning": (CONTENT_SOURCE / "学习路径", "01-学习路径"),
     "papers": (CONTENT_SOURCE / "最新论文", "04-论文"),
+    "news": (CONTENT_SOURCE / "新闻", "05-新闻"),
     "notes": (NOTES_SOURCE, "notes"),
 }
+NAV_SECTIONS = (
+    ("notes", "笔记"),
+    ("papers", "最新论文"),
+    ("news", "新闻"),
+    ("learning", "学习路径"),
+    ("interview", "面试题"),
+    ("problems", "手撕题"),
+    ("saved", "我的收藏"),
+)
+SPA_ROUTES = frozenset(("/", "/login", "/index.html", "/interview", "/problems", "/learning", "/papers", "/news", "/notes", "/saved"))
+HASHED_ASSET_RE = re.compile(r"^/assets/(?:fonts/|.+-[A-Za-z0-9]{8}\.(?:js|css)$)")
 EDIT_LOCK = threading.Lock()
 
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT / "dist"
 VENV = PROJECT / ".judge-venv"
 INDEX = ROOT / "data" / "index.json"
+INDEX_HTML = ROOT / "index.html"
 MAX_SOURCE = 64 * 1024
 MAX_OUTPUT = 64 * 1024
 TIMEOUT = 8
 CONCURRENCY = threading.BoundedSemaphore(2)
 RATE_LOCK = threading.Lock()
 RATE = collections.defaultdict(collections.deque)
+INDEX_CACHE_LOCK = threading.Lock()
+INDEX_CACHE = {"key": None, "bundle": None}
+HTML_CACHE_LOCK = threading.Lock()
+HTML_CACHE = {"mtime": None, "text": None, "article_preloads": ""}
+SUMMARY_CACHE_MAX = 32
+ARTICLE_BUNDLE_CACHE_MAX = 16
+MAX_LEARNING_BUNDLE_ARTICLES = 40
+MAX_LEARNING_BUNDLE_BYTES = 512 * 1024
+MAX_BOOTSTRAP_LEARNING_BYTES = 256 * 1024
+MAX_BOOTSTRAP_ARTICLE_BYTES = 128 * 1024
+BJ_TZ = timezone(timedelta(hours=8))
+
+def cached_index_bundle():
+    with INDEX_CACHE_LOCK:
+        stat = INDEX.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+        if INDEX_CACHE["key"] != key or INDEX_CACHE["bundle"] is None:
+            raw = json.loads(INDEX.read_text(encoding="utf-8"))
+            raw_items = raw.get("items", [])
+            items_by_id = {item["id"]: item for item in raw_items}
+            summary_items = [{k: v for k, v in item.items() if k != "search"} for item in raw_items]
+            summary_by_id = {item["id"]: item for item in summary_items}
+            raw_paths = raw.get("paths", {})
+            alias_paths = {
+                path: item_id
+                for path, item_id in raw_paths.items()
+                if items_by_id.get(item_id, {}).get("path") != path
+            }
+            INDEX_CACHE["key"] = key
+            INDEX_CACHE["bundle"] = {
+                "revision": f"{stat.st_mtime_ns}-{stat.st_size}",
+                "raw": raw,
+                "items_by_id": items_by_id,
+                "summary_items": summary_items,
+                "summary_by_id": summary_by_id,
+                "alias_paths": alias_paths,
+                "problems": {item["id"]: item for item in raw_items if item["section"] == "problems"},
+                "summary_cache": collections.OrderedDict(),
+                "summary_cache_lock": threading.Lock(),
+                "article_bundle_cache": collections.OrderedDict(),
+                "article_bundle_cache_lock": threading.Lock(),
+            }
+        return INDEX_CACHE["bundle"]
+
+def cached_html_bundle():
+    with HTML_CACHE_LOCK:
+        mtime = INDEX_HTML.stat().st_mtime_ns
+        if HTML_CACHE["mtime"] != mtime or HTML_CACHE["text"] is None:
+            HTML_CACHE["mtime"] = mtime
+            HTML_CACHE["text"] = INDEX_HTML.read_text(encoding="utf-8")
+            assets_dir = ROOT / "assets"
+            preload_tags = []
+            if assets_dir.is_dir():
+                renderer_js = sorted(
+                    p.name for p in assets_dir.glob("markdown-renderer-*.js")
+                )
+                katex_css = sorted(
+                    p.name for p in assets_dir.glob("katex-*.css")
+                )
+                if renderer_js:
+                    preload_tags.append(
+                        f'<link rel="modulepreload" href="/assets/{renderer_js[0]}" />'
+                    )
+                if katex_css:
+                    preload_tags.append(
+                        f'<link rel="preload" as="style" href="/assets/{katex_css[0]}" />'
+                    )
+            HTML_CACHE["article_preloads"] = "\n    ".join(preload_tags)
+        return HTML_CACHE["text"], HTML_CACHE["article_preloads"]
+
+def cached_index_html():
+    return cached_html_bundle()[0]
+
+def ordered_learning_items(items, learning_order):
+    order = {
+        item_id: position
+        for position, item_id in enumerate(learning_order or [])
+        if isinstance(item_id, str)
+    }
+    return sorted(
+        (item for item in items if item.get("section") == "learning" and not item.get("isIndex")),
+        key=lambda item: (order.get(item["id"], float("inf")), item.get("path", "")),
+    )
+
+def invalidate_index_cache():
+    with INDEX_CACHE_LOCK:
+        INDEX_CACHE["key"] = None
+        INDEX_CACHE["bundle"] = None
 
 def load_problems():
-    data = json.loads(INDEX.read_text())
-    return {item["id"]: item for item in data["items"] if item["section"] == "problems"}
+    return cached_index_bundle()["problems"]
 
 PROBLEMS = load_problems()
-PROBLEMS_REVISION = INDEX.stat().st_mtime_ns
-PROBLEMS_LOCK = threading.Lock()
 
 def cached_problems():
-    global PROBLEMS, PROBLEMS_REVISION
-    with PROBLEMS_LOCK:
-        revision = INDEX.stat().st_mtime_ns
-        if revision != PROBLEMS_REVISION:
-            PROBLEMS = load_problems()
-            PROBLEMS_REVISION = revision
-        return PROBLEMS
+    return cached_index_bundle()["problems"]
+
+def is_recent_paper_item(item):
+    if item.get("section") != "papers":
+        return False
+    match = re.match(r"^(\d{4}-\d{2}-\d{2})", str(item.get("date") or ""))
+    if not match:
+        return False
+    try:
+        published = datetime.strptime(match.group(1), "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    today = datetime.now(BJ_TZ).date()
+    delta = (today - published).days
+    return 0 <= delta <= 6
+
+def user_visibility_key(user):
+    allowed = user["permissions"].get("visible")
+    if user["admin"] or allowed is None:
+        return "ALL"
+    return hashlib.sha256(json.dumps(sorted(allowed), separators=(",", ":")).encode()).hexdigest()[:16]
+
+def user_personal_hash(personal):
+    return hashlib.sha256(
+        json.dumps([(item["id"], item["modifiedAt"]) for item in personal], separators=(",", ":")).encode()
+    ).hexdigest()[:16]
+
+def user_index_meta(user, bundle, personal):
+    vis_key = user_visibility_key(user)
+    p_hash = user_personal_hash(personal)
+    version = hashlib.sha256(
+        f"{bundle['revision']}:{int(user['admin'])}:{vis_key}:{p_hash}".encode()
+    ).hexdigest()[:20]
+    allowed = user["permissions"].get("visible")
+    if user["admin"] or allowed is None:
+        visible_items = bundle["summary_items"]
+        visible_sections = [
+            key
+            for key, _ in NAV_SECTIONS
+            if not (user.get("guest") and key == "saved")
+        ]
+    else:
+        visible_items = [item for item in bundle["summary_items"] if accounts.visible(user, item)]
+        present_sections = {item["section"] for item in visible_items}
+        visible_sections = [
+            key for key, _ in NAV_SECTIONS
+            if (key == "saved" and not user.get("guest"))
+            or key in present_sections
+            or any(isinstance(entry, str) and entry.startswith(key + "::") for entry in allowed)
+        ]
+    section_counts = {}
+    for item in visible_items:
+        if not item.get("isIndex"):
+            sec = item["section"]
+            section_counts[sec] = section_counts.get(sec, 0) + 1
+    return {
+        "version": version,
+        "vis_key": vis_key,
+        "personal_hash": p_hash,
+        "visibleSections": visible_sections,
+        "sectionCounts": section_counts,
+    }
+
+def safe_json_for_html(payload):
+    return (
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+def esc_html(value):
+    return (
+        str(value if value is not None else "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&#39;")
+    )
+
+def render_nav_html(visible_sections, active_section=None):
+    allowed = set(visible_sections)
+    parts = []
+    for key, label in NAV_SECTIONS:
+        if key not in allowed:
+            continue
+        active = ' class="active" aria-current="page"' if key == active_section else ""
+        parts.append(f'<a href="/{key}"{active}>{esc_html(label)}</a>')
+    return "".join(parts)
+
+def home_name_lines(name, fallback):
+    clean = str(name or fallback or "Jafekin").strip().replace("‘", "’")
+    words = [part for part in re.split(r"\s+", clean) if part]
+    return words or ["Jafekin"]
+
+def home_seal_monogram(name):
+    clean = str(name or "").strip()
+    words = [part for part in re.split(r"\s+", clean) if part]
+    if len(words) >= 2 and re.match(r"^[A-Za-z0-9]", words[0]) and re.match(r"^[A-Za-z0-9]", words[-1]):
+        return (words[0][0] + words[-1][0]).upper()
+    ascii_chars = re.sub(r"[^A-Za-z0-9]", "", clean)
+    if ascii_chars:
+        return ascii_chars[:2].upper()
+    return clean[:2] or "KB"
+
+def home_copyright_owner(profile, clean_site):
+    eyebrow = str(profile.get("eyebrow") or "").strip()
+    match = re.match(r"^@([A-Za-z0-9_.-]+)", eyebrow)
+    if match:
+        return match.group(1).upper()
+    return str(profile.get("name") or clean_site or "MYKB").strip().upper()
+
+def render_home_html(profile, site_name, section_counts, is_admin=False, *, ssr=True, intro=True, now_ms=None):
+    clean_site = str(site_name or "MyKB").replace("‘", "’")
+    counts = section_counts or {}
+    total_entries = sum(int(v or 0) for v in counts.values())
+    active_sections = sum(1 for k, v in counts.items() if k != "saved" and int(v or 0) > 0)
+    ms = int(now_ms) if now_ms is not None else int(time.time() * 1000)
+    dt = datetime.fromtimestamp(ms / 1000.0, BJ_TZ)
+    hh = f"{dt.hour:02d}"
+    mm = f"{dt.minute:02d}"
+    ss = f"{dt.second:02d}"
+    iso = dt.strftime("%Y-%m-%dT%H:%M:%S+08:00")
+
+    lines = home_name_lines(profile.get("name"), clean_site)
+    name_parts = []
+    for idx, line in enumerate(lines):
+        if idx == len(lines) - 1:
+            trimmed = line[:-1] if len(line) > 1 and line.endswith(".") else line
+            name_parts.append(
+                f'<span class="home-name-line">{esc_html(trimmed)}<span class="home-name-dot" aria-hidden="true"></span></span>'
+            )
+        else:
+            name_parts.append(f'<span class="home-name-line">{esc_html(line)}</span>')
+    name_html = "".join(name_parts)
+
+    eyebrow = profile.get("eyebrow") or "PRIVATE MARKDOWN ARCHIVE"
+    tagline_html = (
+        f'<p class="home-tagline">{esc_html(profile["tagline"])}</p>'
+        if profile.get("tagline")
+        else ""
+    )
+    motto_html = (
+        f'<p class="home-motto"><span class="home-motto-rule" aria-hidden="true"></span><span>{esc_html(profile["motto"])}</span></p>'
+        if profile.get("motto")
+        else ""
+    )
+
+    projects = list(profile.get("projects") or [])
+    pinned = projects[:4]
+    also = projects[4:]
+    seal = home_seal_monogram(profile.get("name") or clean_site)
+
+    if pinned:
+        count_label = f"{len(pinned):02d} / {len(projects):02d}" if len(projects) > len(pinned) else f"{len(pinned):02d}"
+        work_rows = []
+        for idx, item in enumerate(pinned, 1):
+            url = item.get("url") or ""
+            ext = ' target="_blank" rel="noopener noreferrer"' if re.match(r"^https?://", url, re.I) else ""
+            desc_html = f'<span class="home-work-desc">{esc_html(item["desc"])}</span>' if item.get("desc") else ""
+            tags_html = f'<span class="home-work-tags">{esc_html(item["tags"])}</span>' if item.get("tags") else ""
+            work_rows.append(
+                f'<li><a href="{esc_html(url)}"{ext}>'
+                f'<span class="home-work-num">{idx:02d}</span>'
+                f'<span class="home-work-main"><span class="home-work-title">{esc_html(item.get("name"))}</span>{desc_html}</span>'
+                f'{tags_html}'
+                f'<span class="home-work-arrow" aria-hidden="true">↗</span>'
+                f'</a></li>'
+            )
+        card_body = (
+            '<div class="home-card-head">'
+            '<span class="home-card-label">PINNED</span>'
+            f'<span class="home-card-count">{count_label}</span>'
+            '</div>'
+            f'<ol class="home-work">{"".join(work_rows)}</ol>'
+        )
+        if also:
+            also_links = []
+            for idx, item in enumerate(also):
+                if idx > 0:
+                    also_links.append('<span class="home-also-sep" aria-hidden="true">·</span>')
+                url = item.get("url") or ""
+                ext = ' target="_blank" rel="noopener noreferrer"' if re.match(r"^https?://", url, re.I) else ""
+                also_links.append(f'<a href="{esc_html(url)}"{ext}>{esc_html(item.get("name"))}</a>')
+            card_body += (
+                '<div class="home-also">'
+                '<span class="home-also-label">ALSO</span>'
+                f'<div class="home-also-list">{"".join(also_links)}</div>'
+                '</div>'
+            )
+    else:
+        card_body = (
+            '<div class="home-card-head">'
+            '<span class="home-card-label">ARCHIVE</span>'
+            f'<span class="home-card-count">{active_sections:02d}</span>'
+            '</div>'
+            '<dl class="home-spec">'
+            f'<div><dt>SITE</dt><dd>{esc_html(clean_site)}</dd></div>'
+            f'<div><dt>ENTRIES</dt><dd>{total_entries:,}</dd></div>'
+            f'<div><dt>SECTIONS</dt><dd>{active_sections}</dd></div>'
+            '</dl>'
+        )
+
+    links = list(profile.get("links") or [])
+    connect_html = ""
+    if links:
+        link_parts = []
+        for item in links:
+            url = item.get("url") or ""
+            ext = ' target="_blank" rel="noopener noreferrer"' if re.match(r"^https?://", url, re.I) else ""
+            link_parts.append(
+                f'<a class="home-connect-link" href="{esc_html(url)}"{ext}>'
+                f'<span>{esc_html(item.get("label"))}</span>'
+                f'<span class="home-work-arrow" aria-hidden="true">↗</span>'
+                f'</a>'
+            )
+        connect_html = f'<div class="home-connect">{"".join(link_parts)}</div>'
+
+    edit_btn = (
+        '<button type="button" class="home-edit-trigger" id="edit-home-profile" aria-label="编辑主页简介">EDIT ✎</button>'
+        if is_admin
+        else ""
+    )
+    focus_html = "".join(
+        f'<span>{esc_html(tag)}</span>'
+        for tag in (profile.get("focusAreas") or [])
+    )
+    owner = home_copyright_owner(profile, clean_site)
+    classes = "home-page is-intro" if intro else "home-page"
+    ssr_attr = ' data-ssr="home"' if ssr else ""
+    return (
+        f'<main id="main" class="{classes}"{ssr_attr}>'
+        '<div class="home-stage">'
+        '<section class="home-id">'
+        f'<p class="home-eyebrow">{esc_html(eyebrow)}</p>'
+        f'<h1 class="home-name">{name_html}</h1>'
+        f'{tagline_html}'
+        f'{motto_html}'
+        '</section>'
+        '<section class="home-panel">'
+        f'{edit_btn}'
+        '<article class="home-card" aria-label="精选项目与联系方式">'
+        f'<span class="home-seal" aria-hidden="true">{esc_html(seal)}</span>'
+        f'{card_body}'
+        f'{connect_html}'
+        '</article>'
+        '</section>'
+        '<div class="home-wave-field" aria-hidden="true"></div>'
+        f'<div class="home-band home-band--ink" aria-label="技术栈">{focus_html}</div>'
+        '<div class="home-band home-band--paper">'
+        f'<span class="home-band-copy">© {dt.year} {esc_html(owner)}</span>'
+        f'<span class="home-band-entries">{total_entries:,} ENTRIES</span>'
+        f'<time class="home-clock" datetime="{iso}"><span class="home-clock-tz">UTC+8</span><span class="home-clock-val">{hh}<span class="home-clock-sep">:</span>{mm}<span class="home-clock-sep">:</span>{ss}</span></time>'
+        '</div>'
+        '</div>'
+        '</main>'
+    )
 
 def slug_for(item):
     name = Path(item["path"]).name
@@ -152,6 +504,7 @@ def save_article(article_id, body, revision):
             temporary.write_text(body, encoding="utf-8")
             os.replace(temporary, target)
             subprocess.run([sys.executable, str(PROJECT / "scripts" / "import_content.py")], cwd=PROJECT, check=True, timeout=60, capture_output=True, text=True)
+            invalidate_index_cache()
             global PROBLEMS
             PROBLEMS = load_problems()
         except OSError as error:
@@ -170,9 +523,10 @@ def rebuild_index():
     if not EDIT_LOCK.acquire(blocking=False):
         return 409, {"message": "正在保存文档或重建索引，请稍后重试"}
     try:
-        if not all(root.is_dir() for root, _ in SECTION_SOURCES.values()):
+        if not (CONTENT_SOURCE.is_dir() and NOTES_SOURCE.is_dir()):
             return 503, {"message": "知识库源目录不可用，无法重建索引"}
         subprocess.run([sys.executable, str(PROJECT / "scripts" / "import_content.py"), "--force"], cwd=PROJECT, check=True, timeout=180, capture_output=True, text=True)
+        invalidate_index_cache()
         global PROBLEMS
         PROBLEMS = load_problems()
         data = json.loads(INDEX.read_text(encoding="utf-8"))
@@ -209,6 +563,7 @@ def delete_article(article_id, revision, copies):
                 shutil.move(record["source"], destination)
                 moved.append(record)
             subprocess.run([sys.executable, str(PROJECT / "scripts" / "import_content.py")], cwd=PROJECT, check=True, timeout=60, capture_output=True, text=True)
+            invalidate_index_cache()
             global PROBLEMS
             PROBLEMS = load_problems()
         except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -249,12 +604,18 @@ def create_article(payload):
         relative = Path(category) / (title + ".md") if category else Path(title + ".md")
         try:
             target = source_path_for({"section": section, "path": prefix + "/" + relative.as_posix()})
-            if not root.is_dir():
-                return 503, {"message": "知识库源目录不可用"}
+            if section == "notes":
+                if not root.is_dir():
+                    return 503, {"message": "知识库源目录不可用"}
+            else:
+                if not CONTENT_SOURCE.is_dir():
+                    return 503, {"message": "知识库源目录不可用"}
+                root.mkdir(parents=True, exist_ok=True)
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("x", encoding="utf-8") as handle:
                 handle.write(content)
             subprocess.run([sys.executable, str(PROJECT / "scripts" / "import_content.py")], cwd=PROJECT, check=True, timeout=60, capture_output=True, text=True)
+            invalidate_index_cache()
             global PROBLEMS
             PROBLEMS = load_problems()
             updated = json.loads(INDEX.read_text(encoding="utf-8"))
@@ -323,6 +684,7 @@ def run_judge(problem_id, source):
         CONCURRENCY.release()
 
 class Handler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         ".ico": "image/x-icon",
@@ -330,6 +692,7 @@ class Handler(SimpleHTTPRequestHandler):
     }
 
     def __init__(self,*args,**kwargs):
+        self._cache_control = None
         super().__init__(*args,directory=str(ROOT),**kwargs)
 
     def client_allowed(self):
@@ -340,17 +703,45 @@ class Handler(SimpleHTTPRequestHandler):
             if len(queue) >= (12 if self.request_path()=="/api/auth/login" else 60): return False
             queue.append(now); return True
 
-    def json_response(self, status, payload):
-        body=json.dumps(payload,ensure_ascii=False).encode()
-        compressed = len(body) >= 1024 and accepts_gzip(self.headers.get('Accept-Encoding'))
-        if compressed: body = gzip.compress(body, compresslevel=4)
+    def send_bytes_response(self, status, body, content_type, *, cache_control=None, etag=None, vary="Accept-Encoding", compressed=False, extra_headers=None):
+        self._cache_control = cache_control
         self.send_response(status)
-        if compressed: self.send_header('Content-Encoding', 'gzip')
-        self.send_header('Vary', 'Accept-Encoding')
-        self.send_header("Content-Type","application/json; charset=utf-8")
-        self.send_header("Content-Length",str(len(body)))
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+        if vary:
+            self.send_header("Vary", vary)
+        if etag:
+            self.send_header("ETag", etag)
+        if extra_headers:
+            for key, value in extra_headers:
+                self.send_header(key, value)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.command != "HEAD": self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_not_modified(self, etag, *, cache_control=None, vary="Accept-Encoding"):
+        self._cache_control = cache_control
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        if vary:
+            self.send_header("Vary", vary)
+        self.end_headers()
+
+    def json_response(self, status, payload, *, cache_control=None, etag=None, extra_headers=None):
+        body=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
+        compressed = len(body) >= 512 and accepts_gzip(self.headers.get('Accept-Encoding'))
+        if compressed: body = gzip.compress(body, compresslevel=4)
+        self.send_bytes_response(
+            status,
+            body,
+            "application/json; charset=utf-8",
+            cache_control=cache_control,
+            etag=etag,
+            compressed=compressed,
+            extra_headers=extra_headers,
+        )
 
     def request_path(self):
         return '/' + posixpath.normpath(unquote(urlsplit(self.path).path)).lstrip('/')
@@ -360,36 +751,453 @@ class Handler(SimpleHTTPRequestHandler):
         if not user: self.json_response(401, {"message":"请先登录"})
         return user
 
-    def content_index(self, user, summary=False):
-        data=json.loads(INDEX.read_text(encoding='utf-8'))
-        data['items']=[item for item in data['items'] if accounts.visible(user,item)]
+    def session_or_guest(self):
+        return accounts.session_user(self.headers.get('Cookie')) or accounts.guest_user()
+
+    def require_reader(self):
+        user = self.session_or_guest()
+        if not user:
+            self.json_response(401, {"message": "请先登录"})
+        return user
+
+    def if_none_match_hit(self, etag):
+        raw = self.headers.get("If-None-Match", "")
+        if not raw:
+            return False
+        return etag in [tag.strip() for tag in raw.split(",")]
+
+    def content_index(self, user, summary=False, section=None, featured=False):
+        bundle = cached_index_bundle()
+        raw = bundle["raw"]
         personal = personal_documents.list_items(user)
-        data['items'].extend(personal)
-        data['generatedAt'] += ':'+hashlib.sha256(json.dumps([(item['id'], item['modifiedAt']) for item in personal]).encode()).hexdigest()[:16]
+        p_hash = user_personal_hash(personal)
+        source_items = bundle["summary_items"] if summary else raw["items"]
+        if user["admin"] or user["permissions"].get("visible") is None:
+            items = list(source_items)
+        else:
+            items = [item for item in source_items if accounts.visible(user, item)]
         if summary:
-            data['items']=[{key:value for key,value in item.items() if key != 'search'} for item in data['items']]
-        ids={item['id'] for item in data['items']}
-        data['paths']={key:value for key,value in data['paths'].items() if value in ids}
-        if not user['admin']:data['sources']=[]
-        if 'sections' in data:
-            data['sections']=[{**section,'count':sum(item['section']==section['id'] and not item.get('isIndex') for item in data['items'])} for section in data['sections']]
-        return data
+            personal_entries = [{k: v for k, v in item.items() if k != "search"} for item in personal]
+        else:
+            personal_entries = list(personal)
+        all_items = items + personal_entries
+        sections_meta = [
+            {**sec, "count": sum(item["section"] == sec["id"] and not item.get("isIndex") for item in all_items)}
+            for sec in raw.get("sections", [])
+        ]
+        if summary and section:
+            if section == "saved":
+                saved_map = accounts.read_state(user).get("saved") or {}
+                filtered_items = [item for item in all_items if item.get("personal") or saved_map.get(item["id"])]
+            elif section == "papers" and featured:
+                filtered_items = [item for item in all_items if item["section"] == "papers" and not item.get("isIndex") and is_recent_paper_item(item)]
+            else:
+                filtered_items = [item for item in all_items if item["section"] == section]
+            ids = {item["id"] for item in filtered_items}
+            paths = {key: value for key, value in bundle["alias_paths"].items() if value in ids}
+            return {
+                "generatedAt": raw["generatedAt"] + ":" + p_hash,
+                "sources": raw.get("sources", []) if user["admin"] else [],
+                "items": filtered_items,
+                "paths": paths,
+                "sections": sections_meta,
+                "partial": True,
+                "section": section,
+                "featured": bool(featured) if section == "papers" else False,
+            }
+        ids = {item["id"] for item in all_items}
+        paths_map = bundle["alias_paths"] if summary else raw.get("paths", {})
+        paths = {key: value for key, value in paths_map.items() if value in ids}
+        return {
+            "generatedAt": raw["generatedAt"] + ":" + p_hash,
+            "sources": raw.get("sources", []) if user["admin"] else [],
+            "items": all_items,
+            "paths": paths,
+            "sections": sections_meta,
+        }
+
+    def serve_summary_index(self, user, section=None, featured=False):
+        bundle = cached_index_bundle()
+        personal = personal_documents.list_items(user)
+        meta = user_index_meta(user, bundle, personal)
+        want_gzip = accepts_gzip(self.headers.get("Accept-Encoding"))
+        if section == "saved":
+            saved_map = accounts.read_state(user).get("saved") or {}
+            saved_hash = hashlib.sha256(json.dumps(sorted(saved_map.keys()), separators=(",", ":")).encode()).hexdigest()[:12]
+            cache_key = (meta["vis_key"], int(user["admin"]), meta["personal_hash"], "saved", saved_hash)
+        elif section == "papers" and featured:
+            today_str = datetime.now(BJ_TZ).date().isoformat()
+            cache_key = (meta["vis_key"], int(user["admin"]), meta["personal_hash"], "papers", f"featured:{today_str}")
+        else:
+            cache_key = (meta["vis_key"], int(user["admin"]), meta["personal_hash"], section or "ALL", "")
+        with bundle["summary_cache_lock"]:
+            cached = bundle["summary_cache"].get(cache_key)
+            if cached is not None:
+                bundle["summary_cache"].move_to_end(cache_key)
+        if cached is None:
+            payload = self.content_index(user, summary=True, section=section, featured=featured)
+            payload["version"] = meta["version"]
+            raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            gz_bytes = gzip.compress(raw_bytes, compresslevel=6)
+            etag_tag = hashlib.sha256(f"{meta['version']}:{cache_key}".encode()).hexdigest()[:20]
+            cached = (etag_tag, raw_bytes, gz_bytes)
+            with bundle["summary_cache_lock"]:
+                bundle["summary_cache"][cache_key] = cached
+                bundle["summary_cache"].move_to_end(cache_key)
+                while len(bundle["summary_cache"]) > SUMMARY_CACHE_MAX:
+                    bundle["summary_cache"].popitem(last=False)
+        etag_tag, raw_bytes, gz_bytes = cached
+        etag = f'"{etag_tag}-{"gz" if want_gzip else "raw"}"'
+        if self.if_none_match_hit(etag):
+            self.send_not_modified(etag, cache_control="private, no-cache")
+            return
+        body = gz_bytes if want_gzip else raw_bytes
+        self.send_bytes_response(
+            200,
+            body,
+            "application/json; charset=utf-8",
+            cache_control="private, no-cache",
+            etag=etag,
+            compressed=want_gzip,
+        )
+
+    def serve_article_json(self, user, article_id, include_meta=False):
+        item = self.allowed_article(user, article_id)
+        if not item:
+            self.json_response(403, {"message": "没有访问此文档的权限"})
+            return
+        article_path = ROOT / "data" / "articles" / f"{article_id}.json"
+        if not article_path.is_file():
+            self.json_response(404, {"message": "文章不存在"})
+            return
+        stat = article_path.stat()
+        want_gzip = accepts_gzip(self.headers.get("Accept-Encoding"))
+        bundle = cached_index_bundle()
+        meta_flag = "m" if include_meta else "b"
+        etag = f'"{stat.st_mtime_ns}-{stat.st_size}-{bundle["revision"]}-{meta_flag}-{"gz" if want_gzip else "raw"}"'
+        if self.if_none_match_hit(etag):
+            self.send_not_modified(etag, cache_control="private, no-cache")
+            return
+        raw_bytes = article_path.read_bytes()
+        if include_meta:
+            data = json.loads(raw_bytes)
+            summary_item = bundle["summary_by_id"].get(article_id)
+            if summary_item:
+                data["item"] = summary_item
+            raw_bytes = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        compressed = want_gzip and len(raw_bytes) >= 512
+        body = gzip.compress(raw_bytes, compresslevel=5) if compressed else raw_bytes
+        self.send_bytes_response(
+            200,
+            body,
+            "application/json; charset=utf-8",
+            cache_control="private, no-cache",
+            etag=etag,
+            compressed=compressed,
+        )
+
+    def serve_articles_bundle(self, user, section):
+        if section != "learning":
+            self.json_response(400, {"message": "不支持的批量栏目"})
+            return
+        bundle = cached_index_bundle()
+        personal = personal_documents.list_items(user)
+        meta = user_index_meta(user, bundle, personal)
+        want_gzip = accepts_gzip(self.headers.get("Accept-Encoding"))
+        state = accounts.read_state(user)
+        allowed = user["permissions"].get("visible")
+        if user["admin"] or allowed is None:
+            visible_learning = ordered_learning_items(
+                bundle["summary_items"], state.get("learningOrder")
+            )
+        else:
+            visible_learning = ordered_learning_items(
+                (item for item in bundle["summary_items"] if accounts.visible(user, item)),
+                state.get("learningOrder"),
+            )
+        selected_ids = []
+        total_bytes = 0
+        complete = True
+        for item in visible_learning:
+            if len(selected_ids) >= MAX_LEARNING_BUNDLE_ARTICLES:
+                complete = False
+                break
+            article_path = ROOT / "data" / "articles" / f"{item['id']}.json"
+            if not article_path.is_file():
+                continue
+            size = article_path.stat().st_size
+            if selected_ids and total_bytes + size > MAX_LEARNING_BUNDLE_BYTES:
+                complete = False
+                break
+            if size > MAX_LEARNING_BUNDLE_BYTES:
+                complete = False
+                continue
+            selected_ids.append(item["id"])
+            total_bytes += size
+        ids_sig = hashlib.sha256(",".join(sorted(selected_ids)).encode()).hexdigest()[:16]
+        cache_key = (meta["vis_key"], int(user["admin"]), meta["personal_hash"], section, ids_sig, complete)
+        with bundle["article_bundle_cache_lock"]:
+            cached = bundle["article_bundle_cache"].get(cache_key)
+            if cached is not None:
+                bundle["article_bundle_cache"].move_to_end(cache_key)
+        if cached is None:
+            articles = {}
+            for article_id in selected_ids:
+                article_path = ROOT / "data" / "articles" / f"{article_id}.json"
+                if article_path.is_file():
+                    articles[article_id] = json.loads(article_path.read_text(encoding="utf-8"))
+            payload = {
+                "version": meta["version"],
+                "section": section,
+                "complete": complete,
+                "articles": articles,
+            }
+            raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            gz_bytes = gzip.compress(raw_bytes, compresslevel=6)
+            etag_tag = hashlib.sha256(f"{meta['version']}:{cache_key}".encode()).hexdigest()[:20]
+            cached = (etag_tag, raw_bytes, gz_bytes)
+            with bundle["article_bundle_cache_lock"]:
+                bundle["article_bundle_cache"][cache_key] = cached
+                bundle["article_bundle_cache"].move_to_end(cache_key)
+                while len(bundle["article_bundle_cache"]) > ARTICLE_BUNDLE_CACHE_MAX:
+                    bundle["article_bundle_cache"].popitem(last=False)
+        etag_tag, raw_bytes, gz_bytes = cached
+        etag = f'"{etag_tag}-{"gz" if want_gzip else "raw"}"'
+        if self.if_none_match_hit(etag):
+            self.send_not_modified(etag, cache_control="private, no-cache")
+            return
+        body = gz_bytes if want_gzip else raw_bytes
+        self.send_bytes_response(
+            200,
+            body,
+            "application/json; charset=utf-8",
+            cache_control="private, no-cache",
+            etag=etag,
+            compressed=want_gzip,
+        )
+
+    def load_bootstrap_article(self, user, bundle, article_id):
+        if not article_id:
+            return None
+        if article_id.startswith("personal-"):
+            status, data = personal_documents.read(user, article_id)
+            if status != 200:
+                return None
+            if len(data.get("body", "").encode("utf-8")) > MAX_BOOTSTRAP_ARTICLE_BYTES:
+                return None
+            summary_item = {k: v for k, v in data.items() if k not in ("search", "body", "revision", "copies")}
+            return {"id": article_id, "item": summary_item, "data": data}
+        item = self.allowed_article(user, article_id)
+        if not item:
+            return None
+        article_path = ROOT / "data" / "articles" / f"{article_id}.json"
+        if not article_path.is_file():
+            return None
+        try:
+            if article_path.stat().st_size > MAX_BOOTSTRAP_ARTICLE_BYTES:
+                return None
+            data = json.loads(article_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        summary_item = bundle["summary_by_id"].get(article_id)
+        return {"id": article_id, "item": summary_item, "data": data}
+
+    def serve_spa_html(self, path, query=None):
+        query = query or {}
+        requested_id = query.get("id", [None])[0]
+        template, article_preloads = cached_html_bundle()
+        session_user = accounts.session_user(self.headers.get("Cookie"))
+        guest = None if session_user else accounts.guest_user()
+        guest_enabled = (
+            (guest is not None)
+            if session_user is None
+            else (accounts.guest_user() is not None)
+        )
+        if path == "/login" and session_user is not None:
+            self.send_bytes_response(
+                302,
+                b"",
+                "text/plain; charset=utf-8",
+                cache_control="private, no-store",
+                vary="Cookie",
+                extra_headers=[("Location", "/")],
+            )
+            return
+        effective_user = session_user if path == "/saved" else (None if path == "/login" else (session_user or guest))
+        if effective_user is None:
+            bootstrap = {
+                "siteName": SITE_NAME,
+                "siteLogo": SITE_LOGO,
+                "user": None,
+                "authenticated": False,
+                "guestEnabled": guest_enabled,
+                "loginPage": path in ("/login", "/saved"),
+            }
+            html = template.replace("<body>", '<body class="signed-out">', 1)
+            html = html.replace(
+                '<div id="app"><div class="loading">正在载入学习库…</div></div>',
+                '<div id="app"></div>',
+                1,
+            )
+        else:
+            is_guest = bool(effective_user.get("guest"))
+            state = {} if is_guest else accounts.read_state(effective_user)
+            profile = accounts.read_profile(SITE_NAME)
+            bundle = cached_index_bundle()
+            personal = [] if is_guest else personal_documents.list_items(effective_user)
+            meta = user_index_meta(effective_user, bundle, personal)
+            bootstrap = {
+                "siteName": SITE_NAME,
+                "siteLogo": SITE_LOGO,
+                "user": effective_user,
+                "authenticated": not is_guest,
+                "guestEnabled": guest_enabled,
+                "state": state,
+                "profile": profile,
+                "visibleSections": meta["visibleSections"],
+                "sectionCounts": meta["sectionCounts"],
+                "indexVersion": meta["version"],
+            }
+            html = template
+            if state.get("accentTheme") == "yellow":
+                html = html.replace("<body>", '<body class="yellow-theme">', 1)
+                html = html.replace('src="/logo.svg?v=hand-4"', 'src="/assets/logo-warm.svg?v=hand-4"', 1)
+            is_home = path in ("/", "/index.html")
+            is_learning = path == "/learning"
+            active_section = None if is_home else path.lstrip("/")
+            nav_html = render_nav_html(meta["visibleSections"], active_section)
+            html = html.replace(
+                '<nav id="nav" aria-label="主导航"></nav>',
+                f'<nav id="nav" aria-label="主导航">{nav_html}</nav>',
+                1,
+            )
+            if (is_learning or requested_id) and article_preloads:
+                html = html.replace("</head>", f"    {article_preloads}\n  </head>", 1)
+            if is_learning:
+                allowed = effective_user["permissions"].get("visible")
+                learning_items = [
+                    item
+                    for item in bundle["summary_items"]
+                    if item["section"] == "learning"
+                    and (effective_user["admin"] or allowed is None or accounts.visible(effective_user, item))
+                ]
+                learning_ids = {item["id"] for item in learning_items}
+                learning_paths = {
+                    key: value
+                    for key, value in bundle["alias_paths"].items()
+                    if value in learning_ids
+                }
+                bootstrap["learningItems"] = learning_items
+                bootstrap["learningPaths"] = learning_paths
+                ordered = ordered_learning_items(
+                    learning_items, state.get("learningOrder")
+                )
+                prioritized = []
+                if requested_id:
+                    req_item = next(
+                        (item for item in ordered if item["id"] == requested_id),
+                        None,
+                    )
+                    if req_item:
+                        prioritized.append(req_item)
+                prioritized.extend(
+                    item for item in ordered if item["id"] != requested_id
+                )
+                learning_articles = {}
+                total_learning_bytes = 0
+                learning_complete = True
+                for entry in prioritized:
+                    if len(learning_articles) >= MAX_LEARNING_BUNDLE_ARTICLES:
+                        learning_complete = False
+                        break
+                    article_path = ROOT / "data" / "articles" / f"{entry['id']}.json"
+                    if not article_path.is_file():
+                        continue
+                    try:
+                        size = article_path.stat().st_size
+                        if (
+                            learning_articles
+                            and total_learning_bytes + size > MAX_BOOTSTRAP_LEARNING_BYTES
+                        ):
+                            learning_complete = False
+                            break
+                        if size > MAX_BOOTSTRAP_LEARNING_BYTES:
+                            learning_complete = False
+                            continue
+                        learning_articles[entry["id"]] = json.loads(
+                            article_path.read_text(encoding="utf-8")
+                        )
+                        total_learning_bytes += size
+                    except (OSError, json.JSONDecodeError):
+                        learning_complete = False
+                if learning_articles:
+                    bootstrap["learningArticles"] = learning_articles
+                    bootstrap["learningArticlesComplete"] = learning_complete
+                if requested_id and requested_id not in learning_articles:
+                    initial_article = self.load_bootstrap_article(
+                        effective_user, bundle, requested_id
+                    )
+                    if initial_article:
+                        bootstrap["initialArticle"] = initial_article
+            elif requested_id:
+                initial_article = self.load_bootstrap_article(effective_user, bundle, requested_id)
+                if initial_article:
+                    bootstrap["initialArticle"] = initial_article
+            if is_home:
+                html = html.replace(
+                    '<a class="brand-home" href="/">',
+                    '<a class="brand-home" href="/" aria-current="page">',
+                    1,
+                )
+                home_markup = render_home_html(
+                    profile,
+                    SITE_NAME,
+                    meta["sectionCounts"],
+                    is_admin=bool(effective_user["admin"]),
+                )
+                html = html.replace(
+                    '<div id="app"><div class="loading">正在载入学习库…</div></div>',
+                    f'<div id="app">{home_markup}</div>',
+                    1,
+                )
+        bootstrap_tag = f'<script type="application/json" id="mykb-bootstrap">{safe_json_for_html(bootstrap)}</script>'
+        html = html.replace("</body>", bootstrap_tag + "</body>", 1)
+        raw_bytes = html.encode("utf-8")
+        want_gzip = accepts_gzip(self.headers.get("Accept-Encoding"))
+        body = gzip.compress(raw_bytes, compresslevel=5) if want_gzip else raw_bytes
+        self.send_bytes_response(
+            200,
+            body,
+            "text/html; charset=utf-8",
+            cache_control="private, no-store",
+            vary="Cookie, Accept-Encoding",
+            compressed=want_gzip,
+        )
 
     def allowed_article(self,user,article_id):
-        return next((item for item in self.content_index(user)['items'] if item['id']==article_id),None)
+        bundle = cached_index_bundle()
+        item = bundle["items_by_id"].get(article_id)
+        if not item:
+            return None
+        return item if accounts.visible(user, item) else None
 
     def do_POST(self):
+        self._cache_control = None
         path = self.request_path()
         if path.startswith("/api/"):
             origin = self.headers.get("Origin")
             if self.headers.get("Sec-Fetch-Site") == "cross-site" or (origin and urlsplit(origin).netloc != self.headers.get("Host")):
+                self.close_connection = True
                 self.json_response(403, {"message": "不允许跨站保存"}); return
             if self.headers.get_content_type() != "application/json":
+                self.close_connection = True
                 self.json_response(415, {"message": "请使用 JSON 提交"}); return
         if path not in ("/api/state", "/api/auth/logout") and not self.client_allowed():
+            self.close_connection = True
             self.json_response(429, {"status": "rate_limit", "message": "提交过于频繁，请稍后重试"}); return
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length <= 0 or length > 1024 * 1024 + 4096:
+            self.close_connection = True
             self.json_response(413, {"status": "invalid_request", "message": "请求过大"}); return
         try:
             payload = json.loads(self.rfile.read(length))
@@ -401,17 +1209,40 @@ class Handler(SimpleHTTPRequestHandler):
             if not result:
                 self.json_response(401,{'message':'账号或密码错误'}); return
             token,user=result
-            self.send_response(200)
-            self.send_header('Set-Cookie',f'mykb_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800')
-            self.send_header('Content-Type','application/json; charset=utf-8')
-            body=json.dumps({'user':user}).encode();self.send_header('Content-Length',str(len(body)))
-            self.end_headers();self.wfile.write(body);return
+            state = accounts.read_state(user)
+            profile = accounts.read_profile(SITE_NAME)
+            bundle = cached_index_bundle()
+            personal = personal_documents.list_items(user)
+            meta = user_index_meta(user, bundle, personal)
+            self.json_response(
+                200,
+                {
+                    'user': user,
+                    'authenticated': True,
+                    'guestEnabled': accounts.guest_user() is not None,
+                    'state': state,
+                    'profile': profile,
+                    'visibleSections': meta['visibleSections'],
+                    'sectionCounts': meta['sectionCounts'],
+                    'indexVersion': meta['version'],
+                },
+                cache_control='no-store',
+                extra_headers=[('Set-Cookie', f'mykb_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800')],
+            )
+            return
         user=self.require_user()
         if not user:return
         if path == '/api/auth/logout':
             accounts.logout(self.headers.get('Cookie'))
-            self.send_response(200);self.send_header('Set-Cookie','mykb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
-            self.send_header('Content-Length','2');self.end_headers();self.wfile.write(b'{}');return
+            self.send_bytes_response(
+                200,
+                b'{}',
+                'application/json; charset=utf-8',
+                cache_control='no-store',
+                vary=None,
+                extra_headers=[('Set-Cookie', 'mykb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')],
+            )
+            return
         if path == '/api/auth/password':
             try:
                 with accounts.connect() as conn:
@@ -428,6 +1259,15 @@ class Handler(SimpleHTTPRequestHandler):
                 accounts.write_state(user,payload.get('key'),payload.get('value'))
                 self.json_response(200,{'ok':True})
             except ValueError as error:self.json_response(400,{'message':str(error)})
+            return
+        if path == '/api/profile':
+            if not user['admin']:
+                self.json_response(403, {'message': '仅管理员可编辑主页简介'}); return
+            try:
+                profile = accounts.write_profile(payload, SITE_NAME)
+                self.json_response(200, {'ok': True, 'profile': profile, 'message': '个人简介已保存'})
+            except ValueError as error:
+                self.json_response(400, {'message': str(error)})
             return
         if path == '/api/admin/users':
             if not user['admin']:self.json_response(403,{'message':'仅管理员可管理用户'});return
@@ -486,23 +1326,56 @@ class Handler(SimpleHTTPRequestHandler):
         self.json_response(404, {"message": "Not found"})
 
     def do_GET(self):
-        summary_index = parse_qs(urlsplit(self.path).query).get('view') == ['summary']
+        self._cache_control = None
+        query = parse_qs(urlsplit(self.path).query)
+        summary_index = query.get('view') == ['summary']
+        section_param = query.get('section', [None])[0]
+        featured_param = query.get('featured') == ['1']
+        meta_param = query.get('meta') == ['1']
+        has_version_query = bool(query.get('v'))
         path=self.request_path()
         self.path=quote(path, safe='/')
-        public=path in ('/api/config','/','/login','/index.html','/style.css','/favicon.ico','/favicon.svg','/favicon-16x16.png','/favicon-32x32.png','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/site.webmanifest','/logo.svg','/jkb-logo-v2.png','/interview','/problems','/learning','/papers','/notes','/saved') or path.startswith('/assets/')
+        public=path in ('/api/config','/','/login','/index.html','/style.css','/favicon.ico','/favicon.svg','/favicon-16x16.png','/favicon-32x32.png','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/site.webmanifest','/logo.svg','/logo-mark.svg','/jkb-logo-v2.png','/interview','/problems','/learning','/papers','/news','/notes','/saved') or path.startswith('/assets/')
+        reader_get = (
+            path in ('/api/auth/me', '/api/profile', '/data/articles-bundle')
+            or (path == '/data/index.json' and not (summary_index and section_param == 'saved'))
+            or (path.startswith('/data/articles/') and not path.startswith('/data/articles/personal-'))
+            or path.startswith('/note-files/')
+            or path.startswith('/content-files/')
+            or (path.startswith('/data/') and path != '/data/index.json' and not path.startswith('/data/articles/personal-'))
+        )
         user=None
         if not public:
-            user=self.require_user()
+            user = self.require_reader() if reader_get else self.require_user()
             if not user:return
         if path=='/api/config':self.json_response(200,{'siteName':SITE_NAME,'siteLogo':SITE_LOGO});return
-        if path=='/api/auth/me':self.json_response(200,{'user':user});return
+        if path=='/api/auth/me':
+            self.json_response(
+                200,
+                {
+                    'user': user,
+                    'authenticated': not bool(user.get('guest')),
+                    'guestEnabled': True if user.get('guest') else (accounts.guest_user() is not None),
+                },
+            )
+            return
         if path=='/api/state':self.json_response(200,accounts.read_state(user));return
+        if path=='/api/profile':self.json_response(200,{'profile':accounts.read_profile(SITE_NAME)});return
         if path=='/api/admin/users':
             if not user['admin']:self.json_response(403,{'message':'仅管理员可管理用户'});return
-            data=json.loads(INDEX.read_text(encoding='utf-8'))
-            catalog=sorted({(item['section'],item['category']) for item in data['items']})
+            bundle = cached_index_bundle()
+            catalog=sorted({(item['section'],item['category']) for item in bundle['raw']['items']})
             self.json_response(200,{'users':accounts.users(),'categories':[{'section':section,'category':category,'key':section+'::'+category} for section,category in catalog]});return
-        if path=='/data/index.json':self.json_response(200,self.content_index(user,summary=summary_index));return
+        if path=='/data/index.json':
+            if summary_index:
+                valid_section = section_param if section_param in dict(NAV_SECTIONS) else None
+                self.serve_summary_index(user, section=valid_section, featured=featured_param)
+            else:
+                self.json_response(200,self.content_index(user,summary=False), cache_control='private, no-store')
+            return
+        if path=='/data/articles-bundle':
+            self.serve_articles_bundle(user, section_param)
+            return
         if path.startswith('/data/articles/personal-') or path.startswith('/api/articles/personal-'):
             identity = path.removeprefix('/data/articles/').removeprefix('/api/articles/')
             if path.startswith('/data/articles/'):
@@ -513,7 +1386,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.json_response(status, result); return
         if path.startswith('/data/articles/'):
             article_id=path.removeprefix('/data/articles/').removesuffix('.json')
-            if not path.endswith('.json') or not self.allowed_article(user,article_id):self.json_response(403,{'message':'没有访问此文档的权限'});return
+            if not path.endswith('.json'):
+                self.json_response(403,{'message':'没有访问此文档的权限'});return
+            self.serve_article_json(user, article_id, include_meta=meta_param)
+            return
         elif path.startswith('/data/'):
             self.json_response(403,{'message':'不允许访问此文件'});return
         if path.startswith('/note-files/') or path.startswith('/content-files/'):
@@ -529,8 +1405,8 @@ class Handler(SimpleHTTPRequestHandler):
                 section=next((key for key, (_, prefix) in SECTION_SOURCES.items() if key!='notes' and rel_content.startswith(prefix+'/')), None)
                 if not section:self.json_response(404,{'message':'附件不存在'});return
             if not user['admin'] and user['permissions'].get('visible') is not None:
-                data=json.loads(INDEX.read_text(encoding='utf-8'))
-                section_items=[item for item in data['items'] if item['section']==section]
+                bundle = cached_index_bundle()
+                section_items=[item for item in bundle['summary_items'] if item['section']==section]
                 if not section_items or any(not accounts.visible(user,item) for item in section_items):
                     visible_items=[item for item in section_items if accounts.visible(user,item)]
                     if not is_notes:
@@ -547,6 +1423,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 permitted=True;break
                         if permitted:break
                     if not permitted:self.json_response(403,{'message':'没有访问此附件的权限'});return
+            self._cache_control = 'private, max-age=3600'
         if not public and not (path.startswith('/api/') or path.startswith('/data/articles/') or path.startswith('/note-files/') or path.startswith('/content-files/')):
             self.json_response(404,{'message':'Not found'});return
         if path.startswith("/api/articles/"):
@@ -554,45 +1431,53 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response(403,{'message':'没有访问此文档的权限'});return
             article_id = path.removeprefix("/api/articles/")
             with EDIT_LOCK:
-                data = json.loads(INDEX.read_text(encoding="utf-8"))
-                item = next((entry for entry in data["items"] if entry["id"] == article_id), None)
+                bundle = cached_index_bundle()
+                item = bundle["items_by_id"].get(article_id)
                 if not item:
                     self.json_response(404, {"message": "文章不存在"}); return
                 try:
                     source = source_path_for(item).read_bytes()
-                    self.json_response(200, {"body": source.decode("utf-8"), "revision": hashlib.sha256(source).hexdigest(), "copies": sum(identity == article_id for identity in data["paths"].values())})
+                    copies = sum(identity == article_id for identity in bundle["raw"]["paths"].values())
+                    self.json_response(200, {"body": source.decode("utf-8"), "revision": hashlib.sha256(source).hexdigest(), "copies": copies})
                 except (ValueError, OSError) as error:
                     self.json_response(500, {"message": str(error)})
             return
         if path == "/api/health":
             self.json_response(200,{"ok":True,"judge":"ready" if VENV.exists() else "missing","supported":len(TESTS)}); return
-        if path in ["/","/login","/interview","/problems","/learning","/papers","/notes","/saved"]:
-            self.path="/index.html"
+        if path in SPA_ROUTES:
+            self.serve_spa_html(path, query)
+            return
+        if HASHED_ASSET_RE.match(path) or (has_version_query and path in ('/favicon.ico', '/favicon.svg', '/favicon-16x16.png', '/favicon-32x32.png', '/apple-touch-icon.png', '/logo.svg', '/logo-mark.svg', '/assets/logo-warm.svg')):
+            self._cache_control = "public, max-age=31536000, immutable"
+        elif public:
+            self._cache_control = "public, max-age=3600"
         if self.command=='HEAD':super().do_HEAD()
         else:super().do_GET()
 
     def send_head(self):
-        # Public text assets are precompressed by the build; the browser can
-        # revalidate and reuse them without downloading the body again.
+        # Public text assets are precompressed by the build; browsers and CDN edges
+        # can cache content-hashed assets immutably or revalidate via ETag.
         target = Path(self.translate_path(self.path))
-        compressed = Path(str(target) + '.gz')
-        if (target.suffix not in ('.js', '.css', '.html') or
-                not accepts_gzip(self.headers.get('Accept-Encoding')) or
-                not target.is_file() or not compressed.is_file() or
-                compressed.stat().st_mtime_ns < target.stat().st_mtime_ns):
+        if not target.is_file():
             return super().send_head()
-        stat = compressed.stat()
-        etag = '"' + str(stat.st_mtime_ns) + '-' + str(stat.st_size) + '-gzip"'
-        if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
-            self.send_response(304)
-            self.send_header('ETag', etag)
-            self.send_header('Vary', 'Accept-Encoding')
-            self.end_headers()
+        compressed = Path(str(target) + '.gz')
+        use_gz = (
+            target.suffix in ('.js', '.css', '.html', '.svg')
+            and accepts_gzip(self.headers.get('Accept-Encoding'))
+            and compressed.is_file()
+            and compressed.stat().st_mtime_ns >= target.stat().st_mtime_ns
+        )
+        source = compressed if use_gz else target
+        stat = source.stat()
+        etag = f'"{stat.st_mtime_ns}-{stat.st_size}-{"gzip" if use_gz else "raw"}"'
+        if self.if_none_match_hit(etag):
+            self.send_not_modified(etag, cache_control=self._cache_control)
             return None
-        handle = compressed.open('rb')
+        handle = source.open('rb')
         self.send_response(200)
         self.send_header('Content-Type', self.guess_type(str(target)))
-        self.send_header('Content-Encoding', 'gzip')
+        if use_gz:
+            self.send_header('Content-Encoding', 'gzip')
         self.send_header('Vary', 'Accept-Encoding')
         self.send_header('ETag', etag)
         self.send_header('Last-Modified', self.date_time_string(stat.st_mtime))
@@ -607,7 +1492,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-        self.send_header("Cache-Control","no-store" if self.request_path().startswith(("/api/", "/data/", "/note-files/", "/content-files/")) else "no-cache")
+        cache_control = self._cache_control
+        self._cache_control = None
+        if cache_control is None:
+            cache_control = "no-store" if self.request_path().startswith(("/api/", "/data/", "/note-files/", "/content-files/")) else "no-cache"
+        self.send_header("Cache-Control", cache_control)
         super().end_headers()
 
 if __name__ == "__main__":

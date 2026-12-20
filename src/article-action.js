@@ -15,6 +15,7 @@ const paths = {
     '<path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   arrowUpRight: '<path d="M7 17 17 7M7 7h10v10"/>',
+  order: '<path d="M8 6v12m0 0-3-3m3 3 3-3M16 18V6m0 0-3 3m3-3 3 3"/>',
 };
 
 export function actionIcon(icon, className = "action-icon") {

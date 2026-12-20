@@ -1,4 +1,14 @@
 export function sortOptions(section) {
+  if (section === "news") {
+    return [
+      ["created-desc", "发布时间：最新优先"],
+      ["created-asc", "发布时间：最早优先"],
+      ["modified-desc", "修改时间：最新优先"],
+      ["modified-asc", "修改时间：最早优先"],
+      ["title-asc", "标题：升序"],
+      ["title-desc", "标题：降序"],
+    ];
+  }
   return [
     ["modified-desc", "修改时间：最新优先"],
     ["modified-asc", "修改时间：最早优先"],

@@ -1,3 +1,5 @@
+import "./style.css";
+import "./home.css";
 import { actionIcon, articleAction } from "./article-action.js";
 import {
   categoryTag,
@@ -8,6 +10,12 @@ import {
 import { paperHeader } from "./paper-header.js";
 import { paperCategoryDot, paperCategoryBadge } from "./paper-category.js";
 import { isRecentPaper } from "./paper-selection.js";
+import {
+  collectNewsFacets,
+  newsHeader,
+  newsSidebarFacetButton,
+  renderNewsTree,
+} from "./news-tree.js";
 import { sortBookmarks } from "./bookmark-order.js";
 import { sortEntries, sortOptions } from "./list-order.js";
 import {
@@ -16,12 +24,12 @@ import {
   problemGroup,
   problemSubcategory,
 } from "./problem-categories.js";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
-import katex from "katex";
-import hljs from "highlight.js/lib/common";
 import "./code-highlight.css";
-import { mountDraftHighlight } from "./draft-highlight.js";
+import "./draft-highlight.css";
+import {
+  getLoadedMarkdownRenderer,
+  loadMarkdownRenderer,
+} from "./markdown-loader.js";
 import {
   mountRichEditor,
   destroyRichEditor,
@@ -34,10 +42,23 @@ import {
   safeImage,
 } from "./external-bookmarks.js";
 import "./saved-links.css";
-import { requireSession, mountAccountMenu, api } from "./account-ui.js";
+import {
+  requireSession,
+  mountAccountMenu,
+  mountLoginButton,
+  api,
+} from "./account-ui.js";
 import { mountPageScroll } from "./page-scroll.js";
+import { mountHome } from "./home.js";
+import {
+  readCachedSummary,
+  writeCachedSummary,
+  readCachedLearningBundle,
+  writeCachedLearningBundle,
+} from "./index-cache.js";
 const syncScrollIndicators = mountPageScroll();
 let cleanupTocSpy = null;
+let cleanupHome = null;
 document.querySelector("#back-to-top").addEventListener("click", () => {
   const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ? "instant"
@@ -48,6 +69,14 @@ document.querySelector("#back-to-top").addEventListener("click", () => {
   ))
     pane.scrollTo({ top: 0, behavior });
 });
+let bootstrap = null;
+const bootstrapNode = document.querySelector("#mykb-bootstrap");
+if (bootstrapNode) {
+  try {
+    bootstrap = JSON.parse(bootstrapNode.textContent);
+  } catch {}
+  bootstrapNode.remove();
+}
 const brandThemeButton = document.querySelector("#brand-theme");
 let configuredLogo = "/logo.svg?v=hand-4";
 function applyAccentTheme(theme) {
@@ -63,8 +92,9 @@ function applyAccentTheme(theme) {
   );
   if (svgIcon) svgIcon.href = yellow ? logo : "/favicon.svg?v=hand-4";
 }
-applyAccentTheme("blue");
-const { siteName, siteLogo } = await api("/api/config");
+const { siteName, siteLogo } = bootstrap?.siteName
+  ? bootstrap
+  : await api("/api/config");
 const brand = document.querySelector(".brand");
 brand.querySelector(".brand-home").textContent = siteName.replace(
   /(\w)[‘'](\w)/g,
@@ -138,10 +168,32 @@ $("#theme").onclick = (event) => {
     })
     .catch(() => {});
 };
-const { user: currentUser, state: accountState } =
-  await requireSession(siteName);
+const session = await requireSession(siteName, bootstrap);
+const { user: currentUser, state: accountState } = session;
+const isGuest = Boolean(currentUser.guest);
+const cacheUserId = isGuest ? "guest" : currentUser.id;
+const GUEST_STATE_PREFIX = "mykb.guest.";
+if (isGuest) {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i);
+      if (!storageKey || !storageKey.startsWith(GUEST_STATE_PREFIX)) continue;
+      const stateKey = storageKey.slice(GUEST_STATE_PREFIX.length);
+      if (["saved", "savedTags", "externalBookmarks"].includes(stateKey))
+        continue;
+      accountState[stateKey] = JSON.parse(localStorage.getItem(storageKey));
+    }
+  } catch {}
+}
+let pendingLoginTransition = Boolean(session.justLoggedIn);
+let homeProfile = session.profile || null;
+let bootstrapVisibleSections = Array.isArray(session.visibleSections)
+  ? session.visibleSections
+  : null;
+let sectionCounts = session.sectionCounts || null;
+let indexVersion = session.indexVersion || null;
 const can = (action) =>
-  currentUser.admin || currentUser.permissions[action] === true;
+  !isGuest && (currentUser.admin || currentUser.permissions[action] === true);
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -171,17 +223,19 @@ function modifiedTime(item) {
 const labels = {
   notes: "笔记",
   papers: "最新论文",
+  news: "新闻",
   learning: "学习路径",
   interview: "面试题",
   problems: "手撕题",
   saved: "我的收藏",
 };
 const english = {
+  notes: "Personal Notes",
+  papers: "Research Library",
+  news: "News Timeline",
+  learning: "Learning Paths",
   interview: "Interview Collection",
   problems: "Learn by Coding",
-  learning: "Learning Paths",
-  papers: "Research Library",
-  notes: "Personal Notes",
   saved: "Your Collection",
 };
 let pendingWrites = Promise.resolve(),
@@ -211,6 +265,13 @@ function getStore(key, fallback) {
 function queueWrite(key, value) {
   const snapshot = JSON.parse(JSON.stringify(value));
   accountState[key] = snapshot;
+  if (isGuest) {
+    try {
+      localStorage.setItem(GUEST_STATE_PREFIX + key, JSON.stringify(snapshot));
+    } catch {}
+    writeFailure = null;
+    return Promise.resolve({ ok: true });
+  }
   const request = pendingWrites
     .catch(() => {})
     .then(() => api("/api/state", { key, value: snapshot }));
@@ -259,6 +320,19 @@ async function flushPersonal() {
   if (writeFailure) throw writeFailure;
 }
 window.addEventListener("beforeunload", () => {
+  if (isGuest) {
+    for (const [key, timer] of draftTimers) {
+      clearTimeout(timer);
+      try {
+        localStorage.setItem(
+          GUEST_STATE_PREFIX + key,
+          JSON.stringify(accountState[key]),
+        );
+      } catch {}
+    }
+    draftTimers.clear();
+    return;
+  }
   for (const [key, timer] of draftTimers) {
     clearTimeout(timer);
     fetch("/api/state", {
@@ -274,10 +348,366 @@ let progress = getStore("progress", {}),
   saved = getStore("saved", {}),
   externalBookmarks = getStore("externalBookmarks", []),
   savedTags = getStore("savedTags", {}),
-  index,
-  byId;
+  index = null,
+  byId = {};
+let fullIndexReady = false,
+  fullIndexPromise = null,
+  cacheLookupPromise = null,
+  idleWarmupScheduled = false;
+const partialIndexPromises = new Map();
+const loadedPartialScopes = new Set();
+const ARTICLE_CACHE_MAX = 80;
+const RENDERED_ARTICLE_CACHE_MAX = 48;
+const articleCache = new Map();
+const articlePromises = new Map();
+const renderedArticleCache = new Map();
+let learningBundleLoadedVersion = null;
+let learningBundlePromise = null;
+let articleLoadingTimer = null;
+
+function clearArticleLoadingTimer() {
+  if (articleLoadingTimer !== null) {
+    clearTimeout(articleLoadingTimer);
+    articleLoadingTimer = null;
+  }
+}
+
+function getCachedArticle(id) {
+  if (!articleCache.has(id)) return null;
+  const data = articleCache.get(id);
+  articleCache.delete(id);
+  articleCache.set(id, data);
+  return data;
+}
+
+function setCachedArticle(id, data) {
+  if (!id || !data) return;
+  if (articleCache.has(id)) articleCache.delete(id);
+  articleCache.set(id, data);
+  while (articleCache.size > ARTICLE_CACHE_MAX) {
+    const oldest = articleCache.keys().next().value;
+    articleCache.delete(oldest);
+  }
+}
+
+function getCachedRenderedHtml(id, body, section, isIndex) {
+  const entry = renderedArticleCache.get(id);
+  if (
+    entry &&
+    entry.body === body &&
+    entry.section === section &&
+    entry.isIndex === isIndex
+  ) {
+    renderedArticleCache.delete(id);
+    renderedArticleCache.set(id, entry);
+    return entry.rendered;
+  }
+  return null;
+}
+
+function setCachedRenderedHtml(id, body, section, isIndex, rendered) {
+  if (!id) return;
+  if (renderedArticleCache.has(id)) renderedArticleCache.delete(id);
+  renderedArticleCache.set(id, { body, section, isIndex, rendered });
+  while (renderedArticleCache.size > RENDERED_ARTICLE_CACHE_MAX) {
+    const oldest = renderedArticleCache.keys().next().value;
+    renderedArticleCache.delete(oldest);
+  }
+}
+
+function clearArticleCaches() {
+  articleCache.clear();
+  articlePromises.clear();
+  renderedArticleCache.clear();
+  learningBundleLoadedVersion = null;
+  learningBundlePromise = null;
+}
+
+async function fetchArticleData(id, { includeMeta = false } = {}) {
+  if (!includeMeta) {
+    const cached = getCachedArticle(id);
+    if (cached) return cached;
+  }
+  const key = includeMeta ? `${id}:meta` : id;
+  if (articlePromises.has(key)) return articlePromises.get(key);
+  const url = `/data/articles/${encodeURIComponent(id)}.json${includeMeta ? "?meta=1" : ""}`;
+  const pending = fetch(url)
+    .then(async (response) => {
+      if (!response.ok) throw Error("内容文件未找到");
+      const data = await response.json();
+      setCachedArticle(id, data);
+      return data;
+    })
+    .finally(() => {
+      articlePromises.delete(key);
+    });
+  articlePromises.set(key, pending);
+  return pending;
+}
+
+function prefetchArticle(id) {
+  if (!id) return;
+  loadMarkdownRenderer().catch(() => {});
+  if (articleCache.has(id) || articlePromises.has(id)) return;
+  fetchArticleData(id).catch(() => {});
+}
+
+async function prefetchLearningArticles() {
+  if (!sectionVisible("learning")) return;
+  const expectedVersion = indexVersion || "loaded";
+  if (learningBundleLoadedVersion === expectedVersion) return;
+  if (learningBundlePromise) return learningBundlePromise;
+  learningBundlePromise = (async () => {
+    if (indexVersion) {
+      const cached = await readCachedLearningBundle(cacheUserId, indexVersion);
+      if (cached && typeof cached === "object") {
+        for (const [id, data] of Object.entries(cached)) {
+          setCachedArticle(id, data);
+        }
+        learningBundleLoadedVersion = indexVersion;
+        return;
+      }
+    }
+    const response = await fetch("/data/articles-bundle?section=learning");
+    if (!response.ok) return;
+    const payload = await response.json();
+    const articles = payload?.articles;
+    if (articles && typeof articles === "object") {
+      for (const [id, data] of Object.entries(articles)) {
+        setCachedArticle(id, data);
+      }
+      const version = payload.version || indexVersion || "loaded";
+      learningBundleLoadedVersion = version;
+      if (payload.version || indexVersion) {
+        writeCachedLearningBundle(
+          cacheUserId,
+          payload.version || indexVersion,
+          articles,
+        ).catch(() => {});
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      learningBundlePromise = null;
+    });
+  return learningBundlePromise;
+}
+
+function warmLearningSection() {
+  if (!sectionVisible("learning")) return;
+  loadMarkdownRenderer().catch(() => {});
+  if (!fullIndexReady && !loadedPartialScopes.has("learning")) {
+    ensureSectionIndex("learning").catch(() => {});
+  }
+  prefetchLearningArticles().catch(() => {});
+}
+
+function hydrateSummaryPayload(data) {
+  const paths = { ...(data.paths || {}) };
+  for (const item of data.items || []) {
+    if (item.path && !paths[item.path]) paths[item.path] = item.id;
+  }
+  data.paths = paths;
+  return data;
+}
+
+function syncTagColorsFromItems(items) {
+  registerTagColors([
+    ...items.map((item) => documentCategory(item).key),
+    ...items.map((item) => `${item.section}/${item.category}`),
+    ...items.flatMap((item) =>
+      (item.companies || []).map((name) => `news/company/${name}`),
+    ),
+    ...items.flatMap((item) =>
+      (item.tags || []).map((name) => `news/tag/${name}`),
+    ),
+    "problems/group:traditional",
+    "problems/group:other",
+    ...Object.values(labels),
+    ...Object.values(savedTags).flat(),
+    "传统算法",
+    "知识点合集",
+    "网络文章",
+  ]);
+}
+
+function applyFullIndex(data) {
+  hydrateSummaryPayload(data);
+  index = data;
+  byId = Object.fromEntries(data.items.map((item) => [item.id, item]));
+  fullIndexReady = true;
+  if (data.version) indexVersion = data.version;
+  if (Array.isArray(data.sections)) {
+    sectionCounts = Object.fromEntries(
+      data.sections.map((section) => [section.id, section.count]),
+    );
+  }
+  syncTagColorsFromItems(data.items);
+  resolveDeferredArticleLinks();
+}
+
+function mergePartialIndex(data, scopeKey) {
+  hydrateSummaryPayload(data);
+  loadedPartialScopes.add(scopeKey);
+  if (fullIndexReady) return;
+  if (!index) {
+    index = {
+      generatedAt: data.generatedAt,
+      sources: data.sources || [],
+      items: [...data.items],
+      paths: { ...data.paths },
+      sections: data.sections || [],
+      partial: true,
+    };
+  } else {
+    const mergedById = new Map(index.items.map((item) => [item.id, item]));
+    for (const item of data.items) mergedById.set(item.id, item);
+    index.items = [...mergedById.values()];
+    Object.assign(index.paths, data.paths);
+    if (data.sections?.length) index.sections = data.sections;
+    index.generatedAt = data.generatedAt;
+  }
+  for (const item of data.items) byId[item.id] = item;
+  syncTagColorsFromItems(index.items);
+}
+
+async function tryLoadCachedSummary() {
+  if (fullIndexReady) return true;
+  if (!indexVersion) return false;
+  cacheLookupPromise ??= readCachedSummary(cacheUserId, indexVersion)
+    .then((cached) => {
+      if (cached && !fullIndexReady) {
+        applyFullIndex(cached);
+        return true;
+      }
+      return fullIndexReady;
+    })
+    .catch(() => false);
+  return cacheLookupPromise;
+}
+
+function scheduleIdleRendererWarmup() {
+  if (idleWarmupScheduled) return;
+  idleWarmupScheduled = true;
+  const run = () => {
+    loadMarkdownRenderer().catch(() => {});
+    if (sectionVisible("learning")) {
+      prefetchLearningArticles().catch(() => {});
+    }
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(run, { timeout: 1200 });
+  } else {
+    setTimeout(run, 250);
+  }
+}
+
+async function ensureFullSummaryIndex() {
+  if (fullIndexReady) return index;
+  if (await tryLoadCachedSummary()) {
+    scheduleIdleRendererWarmup();
+    return index;
+  }
+  if (!fullIndexPromise) {
+    fullIndexPromise = (async () => {
+      const response = await fetch("/data/index.json?view=summary");
+      if (!response.ok) throw Error("索引加载失败");
+      const data = await response.json();
+      applyFullIndex(data);
+      writeCachedSummary(cacheUserId, data.version || indexVersion, data).catch(
+        () => {},
+      );
+      scheduleIdleRendererWarmup();
+      return index;
+    })().catch((error) => {
+      fullIndexPromise = null;
+      throw error;
+    });
+  }
+  return fullIndexPromise;
+}
+
+function startBackgroundWarmup() {
+  ensureFullSummaryIndex().catch(() => {});
+}
+
+async function ensureSectionIndex(section, { featured = false } = {}) {
+  if (fullIndexReady) return index;
+  if (await tryLoadCachedSummary()) {
+    scheduleIdleRendererWarmup();
+    return index;
+  }
+  const scopeKey =
+    section === "papers" && featured ? "papers:featured" : section;
+  if (
+    loadedPartialScopes.has(scopeKey) ||
+    (scopeKey === "papers:featured" && loadedPartialScopes.has("papers"))
+  ) {
+    return index;
+  }
+  if (!partialIndexPromises.has(scopeKey)) {
+    const query =
+      section === "papers" && featured
+        ? `/data/index.json?view=summary&section=papers&featured=1`
+        : `/data/index.json?view=summary&section=${encodeURIComponent(section)}`;
+    const pending = (async () => {
+      const response = await fetch(query);
+      if (!response.ok) throw Error("索引加载失败");
+      const data = await response.json();
+      mergePartialIndex(data, scopeKey);
+      return index;
+    })().finally(() => {
+      partialIndexPromises.delete(scopeKey);
+    });
+    partialIndexPromises.set(scopeKey, pending);
+  }
+  await partialIndexPromises.get(scopeKey);
+  startBackgroundWarmup();
+  return index;
+}
+
+async function refreshFullIndex() {
+  clearArticleCaches();
+  const response = await fetch("/data/index.json?view=summary", {
+    cache: "no-cache",
+  });
+  if (!response.ok) throw Error("索引加载失败，请刷新网页");
+  const data = await response.json();
+  applyFullIndex(data);
+  searchText = undefined;
+  searchVersion = undefined;
+  fullIndexPromise = Promise.resolve(index);
+  writeCachedSummary(cacheUserId, data.version || indexVersion, data).catch(
+    () => {},
+  );
+  return index;
+}
+
+function resolveDeferredArticleLinks() {
+  const article = document.querySelector("#article-body");
+  if (!article || !index?.paths) return;
+  article.querySelectorAll("a[data-kb-rel-path]").forEach((a) => {
+    const relPath = a.dataset.kbRelPath;
+    const id =
+      index.paths[relPath] ||
+      index.paths[relPath.replace(/\/$/, "") + "/目录.md"];
+    if (id && byId[id]) {
+      a.href = href(byId[id]);
+      a.removeAttribute("title");
+      a.classList.remove("unavailable");
+      delete a.dataset.kbRelPath;
+    } else if (fullIndexReady) {
+      a.title = "归档中未包含此链接目标";
+      a.classList.add("unavailable");
+      delete a.dataset.kbRelPath;
+    }
+  });
+}
+
 let searchText, searchVersion, searchLoading;
 async function ensureSearchIndex() {
+  await ensureFullSummaryIndex();
   const version = index.generatedAt;
   if (searchVersion === version && searchText) return;
   if (!searchLoading) {
@@ -317,7 +747,16 @@ headerActions.className = "header-actions";
 headerActions.append(rebuildButton, $("#theme"));
 $(".header-inner").append(headerActions);
 rebuildButton.hidden = !currentUser.admin;
-mountAccountMenu(currentUser, headerActions, flushPersonal);
+if (isGuest) {
+  mountLoginButton(headerActions);
+} else {
+  mountAccountMenu(
+    currentUser,
+    headerActions,
+    flushPersonal,
+    session.guestEnabled,
+  );
+}
 rebuildButton.onclick = async () => {
   rebuildButton.disabled = true;
   rebuildButton.setAttribute("aria-busy", "true");
@@ -329,10 +768,7 @@ rebuildButton.onclick = async () => {
       }),
       result = await response.json();
     if (!response.ok) throw Error(result.message || "重建失败");
-    const refreshed = await fetch("/data/index.json?view=summary");
-    if (!refreshed.ok) throw Error("索引已重建，请刷新网页加载");
-    index = await refreshed.json();
-    byId = Object.fromEntries(index.items.map((item) => [item.id, item]));
+    await refreshFullIndex();
     if (!hasUnsavedRichChanges()) await render();
     toast(
       `索引已重建 · ${result.sections.reduce((sum, section) => sum + section.count, 0)} 篇内容${hasUnsavedRichChanges() ? "，未保存编辑已保留" : ""}`,
@@ -344,13 +780,29 @@ rebuildButton.onclick = async () => {
     rebuildButton.removeAttribute("aria-busy");
   }
 };
+function defaultPapersFeatured() {
+  return typeof accountState.papersFeatured === "boolean"
+    ? accountState.papersFeatured
+    : true;
+}
 function route() {
   const p = new URL(location.href);
+  const slug = p.pathname.slice(1);
+  const section =
+    p.pathname === "/" ||
+    p.pathname === "/index.html" ||
+    p.pathname === "/login"
+      ? "home"
+      : Object.hasOwn(labels, slug)
+        ? slug
+        : "home";
+  const featuredParam = p.searchParams.get("featured");
   return {
-    section: labels[p.pathname.slice(1)] ? p.pathname.slice(1) : "interview",
+    section,
     id: p.searchParams.get("id"),
     q: p.searchParams.get("q") || "",
     category: p.searchParams.get("category") || "",
+    company: p.searchParams.get("company") || "",
     tag: p.searchParams.get("tag") || "",
     untagged: p.searchParams.get("untagged") === "1",
     scope: p.searchParams.get("scope") || "current",
@@ -358,7 +810,12 @@ function route() {
     difficulty: p.searchParams.get("difficulty") || "",
     done: p.searchParams.get("done") === "1",
     featured:
-      p.pathname === "/papers" && p.searchParams.get("featured") !== "0",
+      section === "papers" &&
+      (featuredParam === "0"
+        ? false
+        : featuredParam === "1"
+          ? true
+          : defaultPapersFeatured()),
     page: Math.max(1, Number(p.searchParams.get("page")) || 1),
   };
 }
@@ -372,11 +829,20 @@ function go(url, replace = false) {
 }
 function listingUrl(s) {
   const p = new URLSearchParams();
-  for (const k of ["q", "category", "difficulty", "group", "tag", "sort"])
+  for (const k of [
+    "q",
+    "category",
+    "company",
+    "difficulty",
+    "group",
+    "tag",
+    "sort",
+  ])
     if (s[k]) p.set(k, s[k]);
   if (s.scope === "all") p.set("scope", "all");
   if (s.done) p.set("done", "1");
-  if (s.section === "papers" && !s.featured) p.set("featured", "0");
+  if (s.section === "papers" && s.featured !== defaultPapersFeatured())
+    p.set("featured", s.featured ? "1" : "0");
   if (s.untagged) p.set("untagged", "1");
   if (s.page > 1) p.set("page", s.page);
   return "/" + s.section + (p.size ? "?" + p : "");
@@ -400,6 +866,10 @@ function download(name, body, type = "text/plain") {
   setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 async function toggleSaved(id) {
+  if (isGuest) {
+    toast("请先登录后使用收藏功能");
+    return;
+  }
   const next = { ...saved };
   next[id] ? delete next[id] : (next[id] = new Date().toISOString());
   try {
@@ -419,82 +889,6 @@ async function toggleSaved(id) {
     toast(saved[id] ? "已加入收藏" : "已取消收藏");
     if (route().section === "saved" && !route().id) render();
   } catch {}
-}
-function mathHTML(text, displayMode) {
-  try {
-    return katex.renderToString(text.replace(/\\\\(?=[a-zA-Z])/g, "\\"), {
-      displayMode,
-      throwOnError: false,
-      strict: "ignore",
-      trust: false,
-    });
-  } catch {
-    return esc(text);
-  }
-}
-marked.use({
-  extensions: [
-    {
-      name: "mathBlock",
-      level: "block",
-      start: (s) => s.indexOf("$$"),
-      tokenizer(s) {
-        const m = /^\$\$([\s\S]+?)\$\$(?:\n|$)/.exec(s);
-        if (m) return { type: "mathBlock", raw: m[0], text: m[1] };
-      },
-      renderer(t) {
-        return mathHTML(t.text, true);
-      },
-    },
-    {
-      name: "mathInline",
-      level: "inline",
-      start: (s) => s.indexOf("$"),
-      tokenizer(s) {
-        const m = /^\$\$([\s\S]+?)\$\$|^\$([^$\n]+?)\$/.exec(s);
-        if (m)
-          return {
-            type: "mathInline",
-            raw: m[0],
-            text: m[1] || m[2],
-            display: !!m[1],
-          };
-      },
-      renderer(t) {
-        return mathHTML(t.text, t.display);
-      },
-    },
-  ],
-});
-marked.use({
-  renderer: {
-    code({ text, lang }) {
-      const language = (lang || "").trim().split(/\s+/)[0].toLowerCase();
-      let html = esc(text);
-      if (text.length <= 100000) {
-        if (language && hljs.getLanguage(language))
-          html = hljs.highlight(text, { language, ignoreIllegals: true }).value;
-        else if (!language)
-          html = hljs.highlightAuto(text, [
-            "python",
-            "javascript",
-            "typescript",
-            "cpp",
-            "java",
-            "bash",
-            "json",
-            "sql",
-          ]).value;
-      }
-      return `<pre data-lang="${esc((language || "CODE").toUpperCase())}"><code class="hljs${language ? " language-" + esc(language) : ""}">${html}\n</code></pre>`;
-    },
-  },
-});
-function markdown(s) {
-  return DOMPurify.sanitize(marked.parse(s), {
-    ADD_TAGS: ["annotation", "semantics"],
-    ADD_ATTR: ["encoding"],
-  });
 }
 function resolveArticleImageSrc(item, src) {
   if (!src || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(src)) return null;
@@ -524,18 +918,52 @@ function resolveArticleImageSrc(item, src) {
     return null;
   }
 }
-function nav(section) {
-  $(".brand-home").href =
-    "/" +
-    (Object.keys(labels).find(
-      (key) =>
-        key !== "saved" && index.items.some((item) => item.section === key),
-    ) || "saved");
-  $("#nav").innerHTML = Object.entries(labels)
-    .filter(
-      ([key]) =>
-        key === "saved" || index.items.some((item) => item.section === key),
+function sectionVisible(key) {
+  if (key === "saved") return !isGuest;
+  if (currentUser.admin || currentUser.permissions.visible == null) return true;
+  if (fullIndexReady && index) {
+    return (
+      index.items.some((item) => item.section === key) ||
+      (Array.isArray(currentUser.permissions.visible) &&
+        currentUser.permissions.visible.some((entry) =>
+          entry.startsWith(key + "::"),
+        ))
+    );
+  }
+  if (bootstrapVisibleSections) return bootstrapVisibleSections.includes(key);
+  return (
+    Array.isArray(currentUser.permissions.visible) &&
+    currentUser.permissions.visible.some((entry) =>
+      entry.startsWith(key + "::"),
     )
+  );
+}
+function nav(section) {
+  const homeLink = $(".brand-home");
+  homeLink.href = "/";
+  if (section === "home") homeLink.setAttribute("aria-current", "page");
+  else homeLink.removeAttribute("aria-current");
+  const visibleEntries = Object.entries(labels).filter(([key]) =>
+    sectionVisible(key),
+  );
+  const navEl = $("#nav");
+  const existingLinks = [...navEl.querySelectorAll(":scope > a")];
+  const matches =
+    existingLinks.length === visibleEntries.length &&
+    visibleEntries.every(
+      ([key], idx) => existingLinks[idx].getAttribute("href") === `/${key}`,
+    );
+  if (matches) {
+    visibleEntries.forEach(([key], idx) => {
+      const link = existingLinks[idx];
+      const active = key === section;
+      link.classList.toggle("active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    return;
+  }
+  navEl.innerHTML = visibleEntries
     .map(
       ([key, label]) =>
         `<a href="/${key}" class="${key === section ? "active" : ""}" ${key === section ? 'aria-current="page"' : ""}>${label}</a>`,
@@ -547,7 +975,7 @@ function documentTag(item) {
   return categoryTag(label, key);
 }
 function card(item) {
-  return `<article class="card"${progress[item.id] ? ' data-done="1"' : ""}>${item.personal ? "" : `<button class="card-save ${saved[item.id] ? "saved" : ""}" data-save="${item.id}" aria-label="收藏 ${esc(item.title)}" aria-pressed="${!!saved[item.id]}">${actionIcon("save")}</button>`}<a href="${href(item)}"><div class="card-meta">${item.section === "papers" ? paperCategoryBadge(item.category) : documentTag(item)}${item.difficulty ? `<span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}${item.judgeable ? '<span class="tag accent">可评测</span>' : ""}${progress[item.id] ? '<span class="tag accent">✓ 已学完</span>' : ""}${item.date ? `<span class="card-date">${esc(item.date.slice(0, 10))}</span>` : ""}${modifiedTime(item)}</div><h2>${esc(item.title)}</h2>${item.section === "interview" ? "" : `<p>${esc(item.excerpt)}</p>`}<div class="card-footer"><span>${labels[item.section]}</span><span class="read">${item.section === "problems" ? "开始练习" : "开始阅读"}${actionIcon("arrowUpRight", "read-arrow")}</span></div></a></article>`;
+  return `<article class="card"${progress[item.id] ? ' data-done="1"' : ""}>${item.personal || isGuest ? "" : `<button class="card-save ${saved[item.id] ? "saved" : ""}" data-save="${item.id}" aria-label="收藏 ${esc(item.title)}" aria-pressed="${!!saved[item.id]}">${actionIcon("save")}</button>`}<a href="${href(item)}"><div class="card-meta">${item.section === "papers" ? paperCategoryBadge(item.category) : documentTag(item)}${item.difficulty ? `<span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}${item.judgeable ? '<span class="tag accent">可评测</span>' : ""}${progress[item.id] ? '<span class="tag accent">✓ 已学完</span>' : ""}${item.date ? `<span class="card-date">${esc(item.date.slice(0, 10))}</span>` : ""}${modifiedTime(item)}</div><h2>${esc(item.title)}</h2>${item.section === "interview" ? "" : `<p>${esc(item.excerpt)}</p>`}<div class="card-footer"><span>${labels[item.section]}</span><span class="read">${item.section === "problems" ? "开始练习" : "开始阅读"}${actionIcon("arrowUpRight", "read-arrow")}</span></div></a></article>`;
 }
 function bookmarkTags(key) {
   return (
@@ -678,7 +1106,7 @@ function renderList(s) {
   ) =>
     `<span class="category-label">${s.section === "papers" || (s.section === "saved" && base.some((item) => item.section === "papers" && item.category === category)) ? paperCategoryDot(category) : categoryDot(category, key)}${esc(category)}</span>`;
   $("#app").innerHTML =
-    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p class="study-ratio">已完成 <span>${finished} / ${base.length}</span> 篇</p><p>收藏与学习进度保存在你的账号中。</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div class="page-title-main"><h1>${labels[s.section]}</h1><div class="masthead-sub"><p class="eyebrow">${english[s.section]}</p><span class="masthead-line" aria-hidden="true"></span><span class="masthead-tally" aria-hidden="true"><b id="masthead-num">00</b><em>ENTRIES</em></span></div></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
+    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p class="study-ratio">已完成 <span>${finished} / ${base.length}</span> 篇</p><p>${isGuest ? "未登录：学习进度仅保存在当前浏览器，登录后可使用收藏并跨设备同步。" : "收藏与学习进度保存在你的账号中。"}</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div class="page-title-main"><h1>${labels[s.section]}</h1><div class="masthead-sub"><p class="eyebrow">${english[s.section]}</p><span class="masthead-line" aria-hidden="true"></span><span class="masthead-tally" aria-hidden="true"><b id="masthead-num">00</b><em>ENTRIES</em></span></div></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
       s.section,
     )
       .map(
@@ -689,9 +1117,13 @@ function renderList(s) {
         "",
       )}</select><select id="difficulty" aria-label="难度"><option value="">全部难度</option>${["EASY", "MEDIUM", "HARD"].map((x) => `<option ${s.difficulty === x ? "selected" : ""}>${x}</option>`).join("")}</select></form><div class="results-head"><span id="result-count"></span><label><input type="checkbox" id="done" ${s.done ? "checked" : ""}> 只看未完成</label></div><div id="results"></div><div id="pagination" class="pagination"></div></main></div>`;
   const newButton = document.createElement("button");
-  newButton.className = ["notes", "interview", "problems", "learning"].includes(
-    s.section,
-  )
+  newButton.className = [
+    "notes",
+    "news",
+    "interview",
+    "problems",
+    "learning",
+  ].includes(s.section)
     ? "primary-button"
     : "outline-button";
   newButton.id =
@@ -703,6 +1135,26 @@ function renderList(s) {
   const actions = document.createElement("div");
   actions.className = "page-title-actions";
   if ($("#random")) actions.append($("#random"));
+  if (s.section === "news") {
+    const oldestFirst = s.sort === "created-asc" || s.sort === "modified-asc";
+    const orderButton = document.createElement("button");
+    orderButton.id = "news-order";
+    orderButton.type = "button";
+    orderButton.className = "outline-button news-order-button";
+    orderButton.innerHTML = articleAction(
+      "order",
+      oldestFirst ? "最早在前" : "最新在前",
+    );
+    orderButton.setAttribute("aria-pressed", String(oldestFirst));
+    orderButton.title = oldestFirst
+      ? "当前按时间正序展示，点击切换为最新在前"
+      : "当前按时间倒序展示，点击切换为最早在前";
+    orderButton.onclick = () =>
+      update({ sort: oldestFirst ? "created-desc" : "created-asc" });
+    actions.append(orderButton);
+    $("#difficulty").hidden = true;
+    $("#search").placeholder = "搜索新闻标题、公司、标签或正文…";
+  }
   actions.append(newButton);
   if (s.section === "papers") {
     const featuredButton = document.createElement("button");
@@ -711,11 +1163,67 @@ function renderList(s) {
     featuredButton.innerHTML = articleAction("sparkles", "今日精选");
     featuredButton.setAttribute("aria-pressed", String(s.featured));
     featuredButton.title = "显示最近七天（含今天）发布的论文，再次点击显示全部";
-    featuredButton.onclick = () =>
-      update({ featured: !s.featured, scope: "current", sort: "created-desc" });
+    featuredButton.onclick = () => {
+      const nextFeatured = !s.featured;
+      queueWrite("papersFeatured", nextFeatured).catch(() => {});
+      update({
+        featured: nextFeatured,
+        scope: "current",
+        sort: "created-desc",
+      });
+    };
     actions.append(featuredButton);
   }
-  if (s.section === "saved") {
+  if (s.section === "news") {
+    const facets = collectNewsFacets(base);
+    const hasCustomCats =
+      cats.length > 1 || (cats.length === 1 && cats[0] !== "综合");
+    const showCats =
+      hasCustomCats ||
+      (!facets.companies.length && !facets.tags.length && cats.length > 0);
+    const hasGroups = facets.companies.length > 0 || facets.tags.length > 0;
+    $(".sidebar > .side-label").textContent = "新闻标签";
+    $(".side-links").classList.add("news-sidebar-links");
+    $(".side-links").innerHTML =
+      `<button type="button" id="all-news" class="${!s.company && !s.tag && !s.category ? "active" : ""}">全部新闻<span class="count">${base.length}</span></button>${
+        facets.companies.length
+          ? `<p class="side-sublabel">公司 / 机构</p>${facets.companies
+              .map(([name, count]) =>
+                newsSidebarFacetButton(
+                  "company",
+                  name,
+                  count,
+                  s.company === name,
+                ),
+              )
+              .join("")}`
+          : ""
+      }${
+        facets.tags.length
+          ? `<p class="side-sublabel">主题标签</p>${facets.tags
+              .map(([name, count]) =>
+                newsSidebarFacetButton("tag", name, count, s.tag === name),
+              )
+              .join("")}`
+          : ""
+      }${
+        showCats
+          ? `${hasGroups ? '<p class="side-sublabel">栏目分类</p>' : ""}${cats
+              .map(
+                (c) =>
+                  `<button type="button" data-category="${esc(c)}" class="${c === s.category && !s.company && !s.tag ? "active" : ""}">${categoryLabel(c)}<span class="count">${base.filter((x) => x.category === c).length}</span></button>`,
+              )
+              .join("")}`
+          : ""
+      }${
+        !base.length
+          ? '<p class="news-side-hint">在新闻文档顶部填写 <code>**发布时间**</code>、<code>**公司**</code> 与 <code>**标签**</code>，此处会自动生成筛选入口。</p>'
+          : ""
+      }`;
+    $("#all-news").onclick = () =>
+      update({ company: "", tag: "", category: "" });
+  }
+  if (s.section === "saved" && !isGuest) {
     const personalButton = document.createElement("button");
     personalButton.id = "new-document";
     personalButton.className = "outline-button";
@@ -723,18 +1231,18 @@ function renderList(s) {
     newButton.className = "primary-button";
     actions.insertBefore(personalButton, newButton);
     personalButton.onclick = () =>
-      openNewDocument(index, "saved", "", async (result) => {
-        const response = await fetch("/data/index.json?view=summary");
-        if (!response.ok) throw Error("文档已创建，请刷新页面");
-        index = await response.json();
-        byId = Object.fromEntries(index.items.map((item) => [item.id, item]));
-        searchText = undefined;
-        toast(result.message);
-        go(href(byId[result.id]));
-      }).catch((error) => toast(error.message));
+      ensureFullSummaryIndex()
+        .then(() =>
+          openNewDocument(index, "saved", "", async (result) => {
+            await refreshFullIndex();
+            toast(result.message);
+            go(href(byId[result.id]));
+          }),
+        )
+        .catch((error) => toast(error.message));
   }
   $(".page-title").append(actions);
-  if (s.section !== "saved" && !can("create")) newButton.remove();
+  if (isGuest || (s.section !== "saved" && !can("create"))) newButton.remove();
   newButton.onclick =
     s.section === "saved"
       ? () =>
@@ -763,22 +1271,20 @@ function renderList(s) {
             return true;
           })
       : () =>
-          openNewDocument(
-            index,
-            s.section,
-            s.group === "traditional" ? "传统算法" : s.category,
-            async (result) => {
-              const response = await fetch("/data/index.json?view=summary");
-              if (!response.ok)
-                throw Error("文档已创建，索引加载失败，请刷新页面");
-              index = await response.json();
-              byId = Object.fromEntries(
-                index.items.map((item) => [item.id, item]),
-              );
-              toast(result.message);
-              go(href(byId[result.id]));
-            },
-          ).catch((error) => toast("编辑器加载失败：" + error.message));
+          ensureFullSummaryIndex()
+            .then(() =>
+              openNewDocument(
+                index,
+                s.section,
+                s.group === "traditional" ? "传统算法" : s.category,
+                async (result) => {
+                  await refreshFullIndex();
+                  toast(result.message);
+                  go(href(byId[result.id]));
+                },
+              ),
+            )
+            .catch((error) => toast("编辑器加载失败：" + error.message));
   if (s.section === "problems" && s.scope !== "all") {
     const groups = [
       ["traditional", "传统算法"],
@@ -795,6 +1301,55 @@ function renderList(s) {
       .join("");
     $(".side-links").innerHTML =
       `<button data-category="" class="${!s.category && !s.group ? "active" : ""}">全部内容<span class="count">${base.length}</span></button>${collections.map((category) => `<button data-category="${category}" class="${s.category === category ? "active" : ""}">${categoryLabel(category)}<span class="count">${base.filter((item) => item.category === category).length}</span></button>`).join("")}${groupMenus}`;
+  }
+  if (s.section === "news") {
+    const facets = collectNewsFacets(base);
+    const hasCustomCats =
+      cats.length > 1 || (cats.length === 1 && cats[0] !== "综合");
+    const showCats =
+      hasCustomCats ||
+      (!facets.companies.length && !facets.tags.length && cats.length > 0);
+    const hasGroups = facets.companies.length > 0 || facets.tags.length > 0;
+    $(".sidebar > .side-label").textContent = "新闻标签";
+    $(".side-links").classList.add("news-sidebar-links");
+    $(".side-links").innerHTML =
+      `<button type="button" id="all-news" class="${!s.company && !s.tag && !s.category ? "active" : ""}">全部新闻<span class="count">${base.length}</span></button>${
+        facets.companies.length
+          ? `<p class="side-sublabel">公司 / 机构</p>${facets.companies
+              .map(([name, count]) =>
+                newsSidebarFacetButton(
+                  "company",
+                  name,
+                  count,
+                  s.company === name,
+                ),
+              )
+              .join("")}`
+          : ""
+      }${
+        facets.tags.length
+          ? `<p class="side-sublabel">主题标签</p>${facets.tags
+              .map(([name, count]) =>
+                newsSidebarFacetButton("tag", name, count, s.tag === name),
+              )
+              .join("")}`
+          : ""
+      }${
+        showCats
+          ? `${hasGroups ? '<p class="side-sublabel">栏目分类</p>' : ""}${cats
+              .map(
+                (c) =>
+                  `<button type="button" data-category="${esc(c)}" class="${c === s.category && !s.company && !s.tag ? "active" : ""}">${categoryLabel(c)}<span class="count">${base.filter((x) => x.category === c).length}</span></button>`,
+              )
+              .join("")}`
+          : ""
+      }${
+        !base.length
+          ? '<p class="news-side-hint">在新闻文档顶部填写 <code>**发布时间**</code>、<code>**公司**</code> 与 <code>**标签**</code>，此处会自动生成筛选入口。</p>'
+          : ""
+      }`;
+    $("#all-news").onclick = () =>
+      update({ company: "", tag: "", category: "" });
   }
   if (s.section === "saved") {
     const keys = [
@@ -830,6 +1385,9 @@ function renderList(s) {
     base.filter(
       (x) =>
         (s.section !== "saved" || matchesTags("local:" + x.id, s)) &&
+        (s.section !== "news" ||
+          ((!s.company || (x.companies || []).includes(s.company)) &&
+            (!s.tag || (x.tags || []).includes(s.tag)))) &&
         (!s.group || problemGroup(x) === s.group) &&
         (!s.category ||
           (s.group ? problemSubcategory(x) : x.category) === s.category) &&
@@ -843,7 +1401,7 @@ function renderList(s) {
             (
               searchText?.[x.id] ||
               x.search ||
-              `${x.title} ${x.excerpt}`.toLowerCase()
+              `${x.title} ${x.excerpt} ${(x.companies || []).join(" ")} ${(x.tags || []).join(" ")} ${x.source || ""} ${x.date || ""}`.toLowerCase()
             ).includes(w),
           ),
     );
@@ -870,35 +1428,69 @@ function renderList(s) {
       s.section === "saved"
         ? sortBookmarks(filtered, filteredExternal, saved)
         : filtered.map((item) => ({ type: "local", item }));
-    const visible = sortEntries(
-      entries,
+    const activeSort =
       s.sort ||
-        (s.section === "saved"
-          ? ""
-          : s.section === "papers"
-            ? "created-desc"
-            : "modified-desc"),
-      saved,
-    );
-    const pages = Math.max(1, Math.ceil(visible.length / 18));
+      (s.section === "saved"
+        ? ""
+        : ["papers", "news"].includes(s.section)
+          ? "created-desc"
+          : "modified-desc");
+    const visible = sortEntries(entries, activeSort, saved);
+    const pageSize = s.section === "news" ? 30 : 18;
+    const pages = Math.max(1, Math.ceil(visible.length / pageSize));
     s.page = Math.min(s.page, pages);
     const mastheadNum = $("#masthead-num");
     if (mastheadNum)
       mastheadNum.textContent = String(visible.length).padStart(2, "0");
     $("#result-count").textContent =
-      `${s.q ? "搜索结果 · " : ""}${visible.length.toLocaleString()} 篇内容${s.category ? " / " + s.category : ""}${s.tag ? " / 标签：" + s.tag : s.untagged ? " / 未打标签" : ""}`;
+      `${s.q ? "搜索结果 · " : ""}${visible.length.toLocaleString()} 篇内容${s.company ? " / 公司：" + s.company : ""}${s.category ? " / " + s.category : ""}${s.tag ? " / 标签：" + s.tag : s.untagged ? " / 未打标签" : ""}`;
+    const hasFilter = !!(
+      s.q ||
+      s.company ||
+      s.tag ||
+      s.untagged ||
+      s.category ||
+      s.difficulty ||
+      s.done
+    );
+    const isSectionEmpty =
+      s.section !== "saved" &&
+      s.section !== "papers" &&
+      !index.items.some((item) => !item.isIndex && item.section === s.section);
+    const firstVisibleSection =
+      Object.keys(labels).find(
+        (key) => key !== "saved" && sectionVisible(key),
+      ) || "";
+    const emptySavedActionLabel = firstVisibleSection
+      ? `浏览${labels[firstVisibleSection]}`
+      : "返回主页";
+    const emptySavedText = isGuest
+      ? "点击文章卡片上的收藏按钮可暂存到当前浏览器；登录后可跨设备同步、添加外链并新建私有文档。"
+      : "新建自己的文档、收藏站内内容，或添加网络文章外链。";
+    const pageSlice = visible.slice((s.page - 1) * pageSize, s.page * pageSize);
     $("#results").innerHTML = visible.length
-      ? `<div class="cards ${["learning", "papers"].includes(s.section) ? "grid-cards" : ""} ${s.section === "saved" ? "saved-cards" : ""}" style="--start:${(s.page - 1) * 18}">${visible
-          .slice((s.page - 1) * 18, s.page * 18)
-          .map((entry) =>
-            entry.type === "external"
-              ? `<div class="saved-entry">${externalCard(entry.item)}${tagControls("external:" + entry.item.id)}</div>`
-              : s.section === "saved"
-                ? `<div class="saved-entry">${card(entry.item)}${tagControls("local:" + entry.item.id)}</div>`
-                : card(entry.item),
-          )
-          .join("")}</div>`
-      : `<div class="empty"><h2>${s.section === "saved" && !s.q && !s.tag && !s.untagged && !s.category && !s.difficulty && !s.done ? "还没有收藏" : "没有匹配的内容"}</h2><p>${s.section === "saved" && !s.q && !s.tag && !s.untagged && !s.category && !s.difficulty && !s.done ? "新建自己的文档、收藏站内内容，或添加网络文章外链。" : "试试其他关键词，或清除筛选。"}</p><button class="outline-button" id="clear">${s.section === "saved" && !base.length && !externalBookmarks.length ? "浏览面试题" : "清除筛选"}</button></div>`;
+      ? s.section === "news"
+        ? renderNewsTree(pageSlice, {
+            saved,
+            progress,
+            sort: activeSort,
+            activeCompany: s.company,
+            activeTag: s.tag,
+            href,
+            canSave: !isGuest,
+          })
+        : `<div class="cards ${["learning", "papers"].includes(s.section) ? "grid-cards" : ""} ${s.section === "saved" ? "saved-cards" : ""}" style="--start:${(s.page - 1) * pageSize}">${pageSlice
+            .map((entry) =>
+              entry.type === "external"
+                ? `<div class="saved-entry">${externalCard(entry.item)}${tagControls("external:" + entry.item.id)}</div>`
+                : s.section === "saved"
+                  ? `<div class="saved-entry">${card(entry.item)}${tagControls("local:" + entry.item.id)}</div>`
+                  : card(entry.item),
+            )
+            .join("")}</div>`
+      : isSectionEmpty && !hasFilter
+        ? `<div class="empty"><h2>还没有${labels[s.section]}</h2><p>点击右上角「新建文档」，或在知识库目录中添加 Markdown 文件后重建索引。</p></div>`
+        : `<div class="empty"><h2>${s.section === "saved" && !hasFilter ? "还没有收藏" : "没有匹配的内容"}</h2><p>${s.section === "saved" && !hasFilter ? emptySavedText : "试试其他关键词，或清除筛选。"}</p><button class="outline-button" id="clear">${s.section === "saved" && !base.length && !externalBookmarks.length ? emptySavedActionLabel : "清除筛选"}</button></div>`;
     $("#results")
       .querySelectorAll(".external-bookmark-main img")
       .forEach((img) => {
@@ -921,16 +1513,17 @@ function renderList(s) {
         go(
           "/" +
             (s.section === "saved" && !base.length && !externalBookmarks.length
-              ? "interview"
+              ? firstVisibleSection
               : s.section),
         );
   };
   draw();
-  document.querySelectorAll("[data-category]").forEach(
+  document.querySelectorAll(".sidebar [data-category]").forEach(
     (b) =>
       (b.onclick = () =>
         update({
           category: b.dataset.category,
+          ...(s.section === "news" ? { company: "", tag: "" } : {}),
           ...(s.section === "saved" ? { tag: "", untagged: false } : {}),
           group: b.dataset.categoryGroup || "",
         })),
@@ -1083,50 +1676,156 @@ function bindLearningCreate() {
   const button = $("#new-learning-document");
   if (button)
     button.onclick = () =>
-      openNewDocument(index, "learning", "", async (result) => {
-        const response = await fetch("/data/index.json?view=summary");
-        if (!response.ok) throw Error("文档已创建，请刷新页面");
-        index = await response.json();
-        byId = Object.fromEntries(index.items.map((item) => [item.id, item]));
-        searchText = undefined;
-        toast(result.message);
-        go(href(byId[result.id]));
-      }).catch((error) => toast(error.message));
+      ensureFullSummaryIndex()
+        .then(() =>
+          openNewDocument(index, "learning", "", async (result) => {
+            await refreshFullIndex();
+            toast(result.message);
+            go(href(byId[result.id]));
+          }),
+        )
+        .catch((error) => toast(error.message));
 }
-async function renderArticle(item, sequence) {
+function ensureLearningShell(activeId) {
+  const items = learningItems();
+  const layout = $("#app > .learning-layout");
+  const files = layout?.querySelector(
+    ":scope > .learning-sidebar .learning-files",
+  );
+  const main = layout?.querySelector(":scope > main#main");
+  if (layout && files && main) {
+    const existingLinks = [...files.querySelectorAll("[data-learning-id]")];
+    const matches =
+      existingLinks.length === items.length &&
+      existingLinks.every(
+        (link, position) => link.dataset.learningId === items[position]?.id,
+      );
+    if (matches) {
+      existingLinks.forEach((link) => {
+        const active = link.dataset.learningId === activeId;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+      return { layout, main, reused: true };
+    }
+  }
+  $("#app").innerHTML =
+    `<div class="layout learning-layout">${learningSidebar(activeId)}<main id="main"></main></div>`;
+  bindLearningCreate();
+  return {
+    layout: $("#app > .learning-layout"),
+    main: $("#app > .learning-layout > main#main"),
+    reused: false,
+  };
+}
+async function renderArticle(item, sequence, prefetched = null) {
   destroyRichEditor();
   cleanupTocSpy?.();
   cleanupTocSpy = null;
-  $("#app").innerHTML = '<main id="main" class="loading">正在打开内容…</main>';
-  const response = await fetch(`/data/articles/${item.id}.json`);
-  if (!response.ok) throw Error("内容文件未找到");
-  const data = await response.json();
+  clearArticleLoadingTimer();
+  const isLearning = item.section === "learning";
+  const learningShell =
+    isLearning && index ? ensureLearningShell(item.id) : null;
+  if (prefetched?.data) setCachedArticle(item.id, prefetched.data);
+  let data = prefetched?.data || getCachedArticle(item.id);
+  let renderer = prefetched?.renderer || getLoadedMarkdownRenderer();
+  if (!data || !renderer) {
+    if (learningShell) {
+      if (learningShell.reused) {
+        learningShell.main.classList.add("is-loading");
+        learningShell.main.setAttribute("aria-busy", "true");
+      }
+      articleLoadingTimer = setTimeout(
+        () => {
+          articleLoadingTimer = null;
+          if (sequence === renderSequence && learningShell.main.isConnected) {
+            learningShell.main.classList.remove("is-loading");
+            learningShell.main.innerHTML =
+              '<div class="loading">正在打开内容…</div>';
+          }
+        },
+        learningShell.reused ? 180 : 120,
+      );
+    } else {
+      articleLoadingTimer = setTimeout(() => {
+        articleLoadingTimer = null;
+        if (sequence === renderSequence) {
+          $("#app").innerHTML =
+            '<main id="main" class="loading">正在打开内容…</main>';
+        }
+      }, 120);
+    }
+    let fetchedData, loadedRenderer;
+    try {
+      [fetchedData, loadedRenderer] = await Promise.all([
+        data ? Promise.resolve(data) : fetchArticleData(item.id),
+        renderer ? Promise.resolve(renderer) : loadMarkdownRenderer(),
+      ]);
+    } finally {
+      clearArticleLoadingTimer();
+    }
+    if (sequence !== renderSequence) return;
+    data = fetchedData;
+    renderer = loadedRenderer;
+  }
   if (sequence !== renderSequence) return;
-  setStore("last", item.id);
+  const { renderMarkdown, mountDraftHighlight } = renderer;
+  if (accountState.last !== item.id) setStore("last", item.id);
   const sourceBody = data.body.replace(/^# .*(?:\r?\n|$)/, "");
   const paper =
     item.section === "papers" && !item.isIndex
       ? paperHeader(item, sourceBody)
       : null;
-  const body = paper ? paper.body : sourceBody;
-  const answerAt =
-    item.section === "interview" ? body.indexOf("## 参考答案") : -1;
-  const rendered =
-    answerAt >= 0
-      ? markdown(body.slice(0, answerAt)) +
-        `<details class="answer"><summary>查看参考答案</summary>${markdown(body.slice(answerAt))}</details>`
-      : markdown(body);
-  $("#app").innerHTML =
-    `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span><a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a><span> / 阅读</span></div><article class="article-card">${paper ? paper.html : `${documentTag(item)}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link">${articleAction("copy", "复制链接")}</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body"></div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><div class="editor-head"><h2>我的练习草稿</h2><span class="editor-badge" aria-hidden="true">PYTHON<span class="editor-caret">▍</span></span></div><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article></main><aside class="toc"><div class="section-rule"></div><h3>CONTENTS · 本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
-  if (item.section === "learning") {
-    const layout = $(".detail-layout");
-    layout.className = "layout learning-layout";
-    layout.insertAdjacentHTML("afterbegin", learningSidebar(item.id));
-    $(".breadcrumb").remove();
-    $(".article-card > .colored-tag")?.remove();
-    // Keep the existing heading navigation within the reading pane.
-    $(".toc").hidden = true;
-    bindLearningCreate();
+  const news =
+    item.section === "news" && !item.isIndex
+      ? newsHeader(item, sourceBody)
+      : null;
+  const body = paper ? paper.body : news ? news.body : sourceBody;
+  let rendered = getCachedRenderedHtml(
+    item.id,
+    body,
+    item.section,
+    !!item.isIndex,
+  );
+  if (rendered === null) {
+    const answerAt =
+      item.section === "interview" ? body.indexOf("## 参考答案") : -1;
+    rendered =
+      answerAt >= 0
+        ? renderMarkdown(body.slice(0, answerAt)) +
+          `<details class="answer"><summary>查看参考答案</summary>${renderMarkdown(body.slice(answerAt))}</details>`
+        : renderMarkdown(body);
+    setCachedRenderedHtml(
+      item.id,
+      body,
+      item.section,
+      !!item.isIndex,
+      rendered,
+    );
+  }
+  const breadcrumbTarget =
+    item.section === "news" && item.companies?.length
+      ? `<a href="/news?company=${encodeURIComponent(item.companies[0])}">${esc(item.companies[0])}</a>`
+      : `<a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a>`;
+  const articleHeading = paper
+    ? paper.html
+    : news
+      ? news.html
+      : `${isLearning ? "" : documentTag(item)}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`;
+  const articleCardHtml = `<article class="article-card">${articleHeading}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link">${articleAction("copy", "复制链接")}</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body"></div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><div class="editor-head"><h2>我的练习草稿</h2><span class="editor-badge" aria-hidden="true">PYTHON<span class="editor-caret">▍</span></span></div><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article>`;
+  if (isLearning) {
+    const shell =
+      learningShell && learningShell.main.isConnected
+        ? learningShell
+        : ensureLearningShell(item.id);
+    shell.main.className = "";
+    shell.main.removeAttribute("aria-busy");
+    shell.main.innerHTML = articleCardHtml;
+    prefetchLearningArticles().catch(() => {});
+  } else {
+    $("#app").innerHTML =
+      `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span>${breadcrumbTarget}<span> / 阅读</span></div>${articleCardHtml}</main><aside class="toc"><div class="section-rule"></div><h3>CONTENTS · 本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
   }
   const paperCopy = $(".paper-copy-id");
   if (paperCopy)
@@ -1173,6 +1872,7 @@ async function renderArticle(item, sequence) {
     metadata.className = "article-modified";
     metadata.innerHTML = modifiedTime(item);
     if (paper) $(".paper-heading").append(metadata);
+    else if (news) $(".news-heading").append(metadata);
     else $(".article-title").after(metadata);
   }
   if (item.section === "interview") {
@@ -1198,9 +1898,11 @@ async function renderArticle(item, sequence) {
       }
     }
   }
+  const tocLinks = $("#toc-links");
   const tocPairs = [];
   article.querySelectorAll("h1,h2,h3").forEach((h, i) => {
     h.id = "heading-" + i;
+    if (!tocLinks) return;
     const a = document.createElement("a");
     a.href = "#" + h.id;
     a.textContent = h.textContent;
@@ -1222,7 +1924,7 @@ async function renderArticle(item, sequence) {
       answer.addEventListener("toggle", sync);
       sync();
     }
-    $("#toc-links").append(a);
+    tocLinks.append(a);
     tocPairs.push([h, a]);
   });
   if (tocPairs.length) {
@@ -1286,9 +1988,13 @@ async function renderArticle(item, sequence) {
       );
       const path = decodeURIComponent(resolved.pathname.slice(1));
       const id =
-        index.paths[path] || index.paths[path.replace(/\/$/, "") + "/目录.md"];
-      if (id) a.href = href(byId[id]);
-      else {
+        index?.paths?.[path] ||
+        index?.paths?.[path.replace(/\/$/, "") + "/目录.md"];
+      if (id && byId[id]) a.href = href(byId[id]);
+      else if (!fullIndexReady) {
+        a.removeAttribute("href");
+        a.dataset.kbRelPath = path;
+      } else {
         a.removeAttribute("href");
         a.title = "归档中未包含此链接目标";
         a.classList.add("unavailable");
@@ -1297,7 +2003,7 @@ async function renderArticle(item, sequence) {
       a.removeAttribute("href");
     }
   });
-  if (item.personal) $(".article-actions [data-save]").remove();
+  if (item.personal || isGuest) $(".article-actions [data-save]").remove();
   $("#complete").onclick = () => {
     progress[item.id]
       ? delete progress[item.id]
@@ -1325,9 +2031,7 @@ async function renderArticle(item, sequence) {
     mountRichEditor(
       item,
       async (result) => {
-        const response = await fetch("/data/index.json?view=summary");
-        index = await response.json();
-        byId = Object.fromEntries(index.items.map((x) => [x.id, x]));
+        await refreshFullIndex();
         toast(result.message);
         go(href(byId[result.id] || item), true);
       },
@@ -1368,10 +2072,7 @@ async function renderArticle(item, sequence) {
         }),
         result = await deleted.json();
       if (!deleted.ok) throw Error(result.message);
-      const refreshed = await fetch("/data/index.json?view=summary");
-      if (!refreshed.ok) throw Error("文档已删除，请刷新网页更新列表");
-      index = await refreshed.json();
-      byId = Object.fromEntries(index.items.map((x) => [x.id, x]));
+      await refreshFullIndex();
       delete saved[item.id];
       delete progress[item.id];
       setStore("saved", saved);
@@ -1422,6 +2123,12 @@ async function renderArticle(item, sequence) {
       $("#judge-code").onclick = async () => {
         const button = $("#judge-code"),
           panel = $("#judge-result");
+        if (isGuest) {
+          panel.hidden = false;
+          panel.className = "judge-result failed";
+          panel.textContent = "请先登录后再提交评测";
+          return;
+        }
         button.disabled = true;
         panel.hidden = false;
         panel.className = "judge-result running";
@@ -1462,60 +2169,287 @@ async function renderArticle(item, sequence) {
 }
 async function render() {
   const sequence = ++renderSequence;
+  clearArticleLoadingTimer();
   const s = route();
+  if (s.section === "home" && !s.id) {
+    if (location.pathname !== "/") {
+      history.replaceState({}, "", "/");
+    }
+    destroyRichEditor();
+    cleanupTocSpy?.();
+    cleanupTocSpy = null;
+    cleanupHome?.();
+    cleanupHome = null;
+    document.title = siteName;
+    const fromLogin = pendingLoginTransition;
+    pendingLoginTransition = false;
+    try {
+      if (!homeProfile) {
+        homeProfile = (await api("/api/profile")).profile;
+        if (sequence !== renderSequence) return;
+      }
+      const doMount = () => {
+        document.body.classList.remove("signed-out");
+        nav("home");
+        cleanupHome = mountHome({
+          container: $("#app"),
+          profile: homeProfile,
+          siteName,
+          sectionCounts,
+          isAdmin: currentUser.admin,
+          onProfileUpdated: (updated) => {
+            homeProfile = updated;
+          },
+          toast,
+          intro: fromLogin,
+        });
+      };
+      const loginCard = fromLogin
+        ? document.querySelector(".login-card")
+        : null;
+      const reduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      if (loginCard && document.startViewTransition && !reduced) {
+        loginCard.style.viewTransitionName = "kb-card";
+        try {
+          const transition = document.startViewTransition(() => {
+            doMount();
+            const homeCard = document.querySelector(".home-card");
+            if (homeCard) homeCard.style.viewTransitionName = "kb-card";
+          });
+          transition.finished
+            .catch(() => {})
+            .finally(() => {
+              const homeCard = document.querySelector(".home-card");
+              if (homeCard) homeCard.style.viewTransitionName = "";
+            });
+        } catch {
+          loginCard.style.viewTransitionName = "";
+          doMount();
+        }
+      } else {
+        doMount();
+      }
+      startBackgroundWarmup();
+    } catch (e) {
+      document.body.classList.remove("signed-out");
+      nav("home");
+      if (sequence === renderSequence)
+        $("#app").innerHTML =
+          `<main id="main" class="empty"><h2>主页暂时无法打开</h2><p>${esc(e.message)}</p></main>`;
+    } finally {
+      if (sequence === renderSequence) syncScrollIndicators();
+    }
+    return;
+  }
+  pendingLoginTransition = false;
+  document.body.classList.remove("signed-out");
+  cleanupHome?.();
+  cleanupHome = null;
+  if (isGuest && s.section === "saved") {
+    location.assign("/saved");
+    return;
+  }
   if (
     !s.id &&
     s.section !== "saved" &&
     s.section !== "learning" &&
-    !index.items.some((item) => item.section === s.section)
+    !sectionVisible(s.section)
   ) {
-    s.section =
-      Object.keys(labels).find(
-        (key) =>
-          key !== "saved" && index.items.some((item) => item.section === key),
-      ) || "saved";
+    const fallback = Object.keys(labels).find(
+      (key) => key !== "saved" && sectionVisible(key),
+    );
+    if (!fallback && isGuest) {
+      go("/", true);
+      return;
+    }
+    s.section = fallback || "saved";
+    s.featured = s.section === "papers" && defaultPapersFeatured();
     history.replaceState({}, "", listingUrl(s));
   }
   nav(s.section);
-  document.title = `${s.id && byId[s.id] ? byId[s.id].title : labels[s.section]} · ${siteName}`;
+  document.title = `${s.id && byId[s.id] ? byId[s.id].title : labels[s.section] || siteName} · ${siteName}`;
   try {
     if (s.section === "learning" && !s.id) {
+      if (!fullIndexReady && !loadedPartialScopes.has("learning")) {
+        if (!index)
+          $("#app").innerHTML = '<div class="loading">正在载入学习库…</div>';
+        loadMarkdownRenderer().catch(() => {});
+        prefetchLearningArticles().catch(() => {});
+        await ensureSectionIndex("learning");
+        if (sequence !== renderSequence) return;
+      }
       const first = learningItems()[0];
       if (first) {
         history.replaceState({}, "", href(first));
         document.title = `${first.title} · ${siteName}`;
         await renderArticle(first, sequence);
+        startBackgroundWarmup();
       } else {
         destroyRichEditor();
         $("#app").innerHTML =
           `<div class="layout learning-layout">${learningSidebar()}<main id="main" class="empty"><h2>还没有学习路径</h2><p>新建一份文档，开始整理学习路线。</p></main></div>`;
         bindLearningCreate();
+        startBackgroundWarmup();
       }
       return;
     }
     if (s.id) {
-      const item = byId[s.id];
+      if (!byId[s.id] && !fullIndexReady) {
+        await tryLoadCachedSummary();
+        if (sequence !== renderSequence) return;
+      }
+      let item = byId[s.id];
+      let prefetched = null;
+      if (!item && !fullIndexReady) {
+        articleLoadingTimer = setTimeout(() => {
+          articleLoadingTimer = null;
+          if (sequence === renderSequence) {
+            $("#app").innerHTML =
+              '<main id="main" class="loading">正在打开内容…</main>';
+          }
+        }, 120);
+        const tasks = [
+          fetch(`/data/articles/${encodeURIComponent(s.id)}.json?meta=1`),
+          loadMarkdownRenderer(),
+        ];
+        if (s.section === "learning" && !loadedPartialScopes.has("learning")) {
+          tasks.push(ensureSectionIndex("learning"));
+          prefetchLearningArticles().catch(() => {});
+        }
+        let articleRes, renderer;
+        try {
+          [articleRes, renderer] = await Promise.all(tasks);
+        } finally {
+          clearArticleLoadingTimer();
+        }
+        if (sequence !== renderSequence) return;
+        if (articleRes.ok) {
+          const data = await articleRes.json();
+          if (sequence !== renderSequence) return;
+          item = data.item || (data.personal ? data : null);
+          if (item) {
+            byId[item.id] = item;
+            syncTagColorsFromItems([item]);
+            setCachedArticle(item.id, data);
+            prefetched = { data, renderer };
+            startBackgroundWarmup();
+          }
+        }
+        if (!item) {
+          await ensureFullSummaryIndex();
+          if (sequence !== renderSequence) return;
+          item = byId[s.id];
+        }
+      }
       if (!item) {
         $("#app").innerHTML =
-          '<main id="main" class="empty"><h2>没有找到这篇内容</h2><a href="/interview">返回面试题</a></main>';
+          '<main id="main" class="empty"><h2>没有找到这篇内容</h2><a href="/">返回主页</a></main>';
         return;
       }
+      if (
+        item.section === "learning" &&
+        !fullIndexReady &&
+        !loadedPartialScopes.has("learning")
+      ) {
+        loadMarkdownRenderer().catch(() => {});
+        prefetchLearningArticles().catch(() => {});
+        await ensureSectionIndex("learning");
+        if (sequence !== renderSequence) return;
+      }
       nav(item.section);
-      await renderArticle(item, sequence);
+      document.title = `${item.title} · ${siteName}`;
+      await renderArticle(item, sequence, prefetched);
+      startBackgroundWarmup();
     } else {
+      const needsFull =
+        s.scope === "all" ||
+        !!s.q.trim() ||
+        (s.section === "papers" && !s.featured);
+      if (!fullIndexReady) {
+        const cacheHit = await tryLoadCachedSummary();
+        if (sequence !== renderSequence) return;
+        if (!cacheHit) {
+          if (needsFull) {
+            if (!index)
+              $("#app").innerHTML =
+                '<div class="loading">正在载入学习库…</div>';
+            await ensureFullSummaryIndex();
+          } else {
+            const scopeKey =
+              s.section === "papers" && s.featured
+                ? "papers:featured"
+                : s.section;
+            if (!loadedPartialScopes.has(scopeKey)) {
+              $("#app").innerHTML =
+                '<div class="loading">正在载入学习库…</div>';
+              await ensureSectionIndex(s.section, { featured: s.featured });
+            }
+          }
+          if (sequence !== renderSequence) return;
+        }
+      }
       if (s.q.trim()) await ensureSearchIndex();
       if (sequence !== renderSequence) return;
       renderList(s);
+      startBackgroundWarmup();
     }
   } catch (e) {
+    clearArticleLoadingTimer();
     if (sequence === renderSequence)
       $("#app").innerHTML =
-        `<main id="main" class="empty"><h2>内容暂时无法打开</h2><p>${esc(e.message)}</p><a href="/${s.section}">返回栏目</a></main>`;
+        `<main id="main" class="empty"><h2>内容暂时无法打开</h2><p>${esc(e.message)}</p><a href="${s.section === "home" ? "/" : "/" + s.section}">返回</a></main>`;
   } finally {
     if (sequence === renderSequence) syncScrollIndicators();
   }
 }
 document.addEventListener("click", async (e) => {
+  const newsCompany = e.target.closest("[data-news-company]");
+  if (newsCompany) {
+    const company = newsCompany.dataset.newsCompany;
+    const current = route();
+    if (current.section === "news" && !current.id) {
+      update({
+        company: current.company === company ? "" : company,
+        tag: "",
+        category: "",
+      });
+    } else {
+      go(`/news?company=${encodeURIComponent(company)}`);
+    }
+    return;
+  }
+  const newsTag = e.target.closest("[data-news-tag]");
+  if (newsTag) {
+    const tagValue = newsTag.dataset.newsTag;
+    const current = route();
+    if (current.section === "news" && !current.id) {
+      update({
+        tag: current.tag === tagValue ? "" : tagValue,
+        company: "",
+        category: "",
+      });
+    } else {
+      go(`/news?tag=${encodeURIComponent(tagValue)}`);
+    }
+    return;
+  }
+  const newsCategory = e.target.closest(".news-category-pill[data-category]");
+  if (newsCategory) {
+    const category = newsCategory.dataset.category;
+    const current = route();
+    if (current.section === "news" && !current.id) {
+      update({
+        category: current.category === category ? "" : category,
+        company: "",
+        tag: "",
+      });
+    } else {
+      go(`/news?category=${encodeURIComponent(category)}`);
+    }
+    return;
+  }
   const tag = e.target.closest("[data-saved-tag]");
   if (tag) {
     update({ category: "", tag: tag.dataset.savedTag, untagged: false });
@@ -1561,34 +2495,82 @@ document.addEventListener("click", async (e) => {
   const url = new URL(a.href);
   if (
     url.origin === location.origin &&
-    (/^\/(interview|problems|learning|papers|notes|saved)$/.test(
-      url.pathname,
-    ) ||
-      url.pathname === "/")
+    (Object.hasOwn(labels, url.pathname.slice(1)) || url.pathname === "/")
   ) {
     e.preventDefault();
     go(url.pathname + url.search);
   }
 });
-window.addEventListener("popstate", render);
-try {
-  const r = await fetch("/data/index.json?view=summary");
-  if (!r.ok) throw Error("索引加载失败");
-  index = await r.json();
-  registerTagColors([
-    ...index.items.map((item) => documentCategory(item).key),
-    ...index.items.map((item) => `${item.section}/${item.category}`),
-    "problems/group:traditional",
-    "problems/group:other",
-    ...Object.values(labels),
-    ...Object.values(savedTags).flat(),
-    "传统算法",
-    "知识点合集",
-    "网络文章",
-  ]);
-  byId = Object.fromEntries(index.items.map((x) => [x.id, x]));
-  await render();
-} catch (e) {
-  $("#app").innerHTML =
-    `<main id="main" class="empty"><h2>学习库未能载入</h2><p>${esc(e.message)}。请确认本地服务正在运行。</p><button class="outline-button" onclick="location.reload()">重新加载</button></main>`;
+let lastPrefetchTarget = null;
+function prefetchLinkIntent(event) {
+  const a = event.target?.closest?.("a[href]");
+  if (!a || (event.type !== "pointerdown" && a === lastPrefetchTarget)) return;
+  if (
+    a.target ||
+    a.hasAttribute("download") ||
+    a.getAttribute("href")?.startsWith("#")
+  )
+    return;
+  lastPrefetchTarget = a;
+  let url;
+  try {
+    url = new URL(a.href);
+  } catch {
+    return;
+  }
+  if (url.origin !== location.origin) return;
+  const slug = url.pathname.slice(1);
+  if (!Object.hasOwn(labels, slug)) return;
+  const id = url.searchParams.get("id");
+  if (slug === "learning" && !id) {
+    warmLearningSection();
+  } else if (id) {
+    prefetchArticle(id);
+  }
 }
+document.addEventListener("pointerover", prefetchLinkIntent, { passive: true });
+document.addEventListener("focusin", prefetchLinkIntent, { passive: true });
+document.addEventListener("pointerdown", prefetchLinkIntent, { passive: true });
+window.addEventListener("popstate", render);
+if (bootstrap?.user && Array.isArray(bootstrap.learningItems)) {
+  mergePartialIndex(
+    {
+      generatedAt: "",
+      items: bootstrap.learningItems,
+      paths: bootstrap.learningPaths || {},
+      sections: [],
+    },
+    "learning",
+  );
+}
+if (
+  bootstrap?.user &&
+  bootstrap.learningArticles &&
+  typeof bootstrap.learningArticles === "object"
+) {
+  for (const [id, data] of Object.entries(bootstrap.learningArticles)) {
+    setCachedArticle(id, data);
+  }
+  if (bootstrap.learningArticlesComplete) {
+    learningBundleLoadedVersion = indexVersion || "loaded";
+    if (indexVersion) {
+      writeCachedLearningBundle(
+        cacheUserId,
+        indexVersion,
+        bootstrap.learningArticles,
+      ).catch(() => {});
+    }
+  }
+}
+if (
+  bootstrap?.user &&
+  bootstrap.initialArticle?.id &&
+  bootstrap.initialArticle.data
+) {
+  setCachedArticle(bootstrap.initialArticle.id, bootstrap.initialArticle.data);
+  if (bootstrap.initialArticle.item) {
+    byId[bootstrap.initialArticle.item.id] = bootstrap.initialArticle.item;
+    syncTagColorsFromItems([bootstrap.initialArticle.item]);
+  }
+}
+await render();

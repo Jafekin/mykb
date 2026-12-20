@@ -2,7 +2,7 @@
 import shutil
 from config import PROJECT, CONTENT_ROOT, NOTES_ROOT
 
-for name in ('面试题','手撕题','学习路径','最新论文','note'):
+for name in ('面试题','手撕题','学习路径','最新论文','新闻','note'):
     target = NOTES_ROOT if name == 'note' else CONTENT_ROOT / name
     target.mkdir(parents=True, exist_ok=True)
     for source in (PROJECT / 'examples' / name).rglob('*.md'):

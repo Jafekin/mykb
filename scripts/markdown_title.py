@@ -7,9 +7,18 @@ def article_excerpt(body, limit=180, prefer_summary=False):
     """Take the first prose paragraph, excluding headings and document metadata."""
     lines = body.lstrip('\ufeff').splitlines()
     if prefer_summary:
-        summary = re.search(r'^#{1,6}\s+一句话摘要\s*\n(.*?)(?=^#{1,6}\s|\Z)', body, re.M | re.S)
+        summary = re.search(r'^#{1,6}\s+(?:一句话摘要|一句话总结|事件摘要)\s*\n(.*?)(?=^#{1,6}\s|\Z)', body, re.M | re.S)
         if summary:
             excerpt = article_excerpt(summary.group(1), limit)
+            if excerpt:
+                return excerpt
+        inline_summary = re.search(
+            r'^\s*(?:[-*]\s+)?\*\*(?:一句话摘要|一句话总结|摘要)(?:[：:]\*\*|\*\*[：:])\s*([^\n]+)',
+            body,
+            re.M,
+        )
+        if inline_summary:
+            excerpt = article_excerpt(inline_summary.group(1), limit)
             if excerpt:
                 return excerpt
 
@@ -36,7 +45,7 @@ def article_excerpt(body, limit=180, prefer_summary=False):
             fence = marker[1]
             continue
         plain = re.sub(r'^[>\s-]+', '', stripped).replace('**', '')
-        if re.match(r'^(?:难度|(?:技术)?分类|标签|原题|时间限制|内存限制|发布日期|发布时间|作者|论文分类|来源|题目链接)\s*[：:]', plain):
+        if re.match(r'^(?:难度|(?:技术)?分类|标签|主题|话题|公司|机构|公司/机构|原题|原文|发表状态|时间|时间限制|内存限制|发布日期|发布时间|作者|论文分类|来源|出处|题目链接)\s*[：:]', plain):
             continue
         if not stripped or re.match(r'^(?:#{1,6}\s|\||[-*_]{3,}\s*$)', stripped):
             if paragraph: break

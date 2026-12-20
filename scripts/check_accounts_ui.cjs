@@ -59,12 +59,22 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
   await expect(page.locator("#article-body .footer-note")).toHaveCount(0);
   expect(failedAssets).toEqual([]);
   page.off("response", onAssetResponse);
+  await expect(page.locator("#nav a")).toHaveText([
+    "笔记",
+    "最新论文",
+    "新闻",
+    "学习路径",
+    "面试题",
+    "手撕题",
+    "我的收藏",
+  ]);
   for (const section of [
     "notes",
+    "papers",
+    "news",
+    "learning",
     "interview",
     "problems",
-    "learning",
-    "papers",
     "saved",
   ]) {
     await page.goto(url + "/" + section);
@@ -84,6 +94,41 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     await page.reload();
     await expect(page.locator("#sort")).toHaveValue("created-asc");
   }
+  await page.goto(url + "/news");
+  await expect(page.locator(".news-tree")).toBeVisible();
+  await expect(page.locator(".news-tree-month")).toHaveCount(1);
+  await expect(page.locator(".news-tree-day")).toHaveCount(2);
+  await expect(page.locator(".news-node h2")).toHaveText([
+    "新闻时间树整理规范示例",
+    "开源评测工具链更新示例",
+  ]);
+  await expect(page.locator("#news-order")).toContainText("最新在前");
+  await page.locator("#news-order").click();
+  await expect(page).toHaveURL(/sort=created-asc/);
+  await expect(page.locator("#news-order")).toContainText("最早在前");
+  await expect(page.locator(".news-node h2")).toHaveText([
+    "开源评测工具链更新示例",
+    "新闻时间树整理规范示例",
+  ]);
+  await page.locator('.sidebar [data-news-company="Anthropic"]').click();
+  await expect(page).toHaveURL(/company=Anthropic/);
+  await expect(page.locator(".news-node")).toHaveCount(1);
+  await expect(page.locator(".news-node h2")).toHaveText([
+    "开源评测工具链更新示例",
+  ]);
+  await page.locator('.sidebar [data-news-tag="Agent"]').click();
+  await expect(page).toHaveURL(/tag=Agent/);
+  await expect(page.locator(".news-node")).toHaveCount(1);
+  await expect(page.locator(".news-node h2")).toHaveText([
+    "新闻时间树整理规范示例",
+  ]);
+  await page.locator(".news-node-link").first().click();
+  await expect(page.locator(".news-heading")).toBeVisible();
+  await expect(page.locator(".news-source-link")).toHaveAttribute(
+    "href",
+    "https://example.com/news-guide",
+  );
+  await expect(page.locator("#article-body")).not.toContainText("发布时间：");
   await page.goto(url + "/notes?sort=title-asc");
   const expectedTitles = editableIndex.items
     .filter((item) => item.section === "notes" && !item.isIndex)
@@ -96,7 +141,11 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     await page.evaluate(() =>
       performance
         .getEntriesByType("resource")
-        .some((entry) => entry.name.includes("editor-runtime-")),
+        .some(
+          (entry) =>
+            entry.name.includes("editor-runtime-") ||
+            /\/assets\/editor-[A-Za-z0-9]+\.css/.test(entry.name),
+        ),
     ),
   ).toBe(false);
   const compressedIndex = await adminContext.request.get(
@@ -104,17 +153,38 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     { headers: { "Accept-Encoding": "gzip" } },
   );
   expect(compressedIndex.headers()["content-encoding"]).toBe("gzip");
-  const asset = await adminContext.request.get(url + "/assets/app.js", {
+  const entryScriptPath = await page
+    .locator('script[type="module"][src^="/assets/app-"]')
+    .getAttribute("src");
+  expect(entryScriptPath).toMatch(/^\/assets\/app-[A-Za-z0-9]{8}\.js$/);
+  const asset = await adminContext.request.get(url + entryScriptPath, {
     headers: { "Accept-Encoding": "gzip" },
   });
   expect(asset.headers()["content-encoding"]).toBe("gzip");
-  const cachedAsset = await adminContext.request.get(url + "/assets/app.js", {
+  expect(asset.headers()["cache-control"]).toContain("immutable");
+  const cachedAsset = await adminContext.request.get(url + entryScriptPath, {
     headers: {
       "Accept-Encoding": "gzip",
       "If-None-Match": asset.headers().etag,
     },
   });
   expect(cachedAsset.status()).toBe(304);
+  await page.locator(".brand-home").click();
+  await expect(page).toHaveURL(url + "/");
+  await expect(page.locator(".home-page")).toBeVisible();
+  await expect(page.locator("#nav a.active")).toHaveCount(0);
+  await expect(page.locator(".brand-home")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.locator("#edit-home-profile")).toBeVisible();
+  await page.locator("#edit-home-profile").click();
+  await page
+    .locator('.profile-dialog [name="tagline"]')
+    .fill("个人简介回归标语");
+  await page.locator('.profile-dialog [type="submit"]').click();
+  await expect(page.locator(".home-tagline")).toHaveText("个人简介回归标语");
+  await page.goto(url + "/notes?id=" + editable.id);
   await page.locator("#edit-markdown").click();
   await expect(
     page.locator('.toastui-editor-md-container [contenteditable="true"]'),
@@ -167,6 +237,13 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     const form = page.locator("#user-settings form");
     await form.locator("[name=username]").fill(name);
     await form.locator("[name=password]").fill(pw);
+    await expect(form.locator('[data-visible-section="news"]')).toHaveCount(0);
+    await expect(
+      form.locator('[name="visible"][value="news::*"]'),
+    ).toBeChecked();
+    await expect(form.locator('[name="visible"][value^="news::"]')).toHaveCount(
+      1,
+    );
     const notesGroup = form.locator('[data-visible-section="notes"]');
     await expect(notesGroup).toBeChecked();
     await notesGroup.uncheck();
@@ -216,6 +293,7 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
       errors.push(error.stack || error.message),
     );
     await login(userPage, name, pw);
+    await expect(userPage.locator("#nav a")).toHaveText(["笔记", "我的收藏"]);
     await expect(userPage.locator("#rebuild-index")).toBeHidden();
     await userPage.locator("#account-button").click();
     await expect(userPage.locator("#manage-users")).toHaveCount(0);
@@ -409,9 +487,275 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     await page.locator("#remove-user").click();
     await expect(page.locator(".user-list")).not.toContainText(name);
     id = null;
+    const waitForFeaturedWrite = (targetPage) =>
+      targetPage.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/state" &&
+          response.request().method() === "POST" &&
+          response.request().postDataJSON()?.key === "papersFeatured",
+      );
+    const paperName = "papers_" + Date.now().toString(36),
+      paperPw = "TemporaryPaperPassword-" + Date.now();
+    let paperUserId, adminSecondContext, paperUserContext;
+    try {
+      await page.goto(url + "/papers");
+      const adminFeatured = page.locator("#today-papers");
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(0);
+      const adminOffWrite = waitForFeaturedWrite(page);
+      await adminFeatured.click();
+      expect((await adminOffWrite).status()).toBe(200);
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "false");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      await page.goto(url + "/notes");
+      await page.locator("#nav a", { hasText: "最新论文" }).click();
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "false");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      await page.reload();
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "false");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      await page.goto(url + "/papers?featured=1");
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(0);
+      await page.goto(url + "/papers");
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "false");
+      await expect(
+        page.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      adminSecondContext = await browser.newContext();
+      const adminSecondPage = await adminSecondContext.newPage();
+      adminSecondPage.on("pageerror", (error) =>
+        errors.push(error.stack || error.message),
+      );
+      await login(adminSecondPage, "admin", password);
+      await adminSecondPage.goto(url + "/papers");
+      await expect(adminSecondPage.locator("#today-papers")).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      await expect(
+        adminSecondPage.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      const createPaperUser = await adminContext.request.post(
+        url + "/api/admin/users",
+        {
+          data: {
+            action: "create",
+            username: paperName,
+            password: paperPw,
+            permissions: { visible: ["papers::智能体 Agent"] },
+          },
+        },
+      );
+      expect(createPaperUser.status()).toBe(200);
+      const paperUsers = await (
+        await adminContext.request.get(url + "/api/admin/users")
+      ).json();
+      paperUserId = paperUsers.users.find(
+        (user) => user.username === paperName,
+      ).id;
+      paperUserContext = await browser.newContext();
+      const paperUserPage = await paperUserContext.newPage();
+      paperUserPage.on("pageerror", (error) =>
+        errors.push(error.stack || error.message),
+      );
+      await login(paperUserPage, paperName, paperPw);
+      await paperUserPage.goto(url + "/");
+      await expect(paperUserPage).toHaveURL(url + "/");
+      await expect(paperUserPage.locator(".home-page")).toBeVisible();
+      await expect(paperUserPage.locator(".home-tagline")).toHaveText(
+        "个人简介回归标语",
+      );
+      await expect(paperUserPage.locator("#edit-home-profile")).toHaveCount(0);
+      await expect(paperUserPage.locator("#nav a")).toHaveText([
+        "最新论文",
+        "我的收藏",
+      ]);
+      await paperUserPage.goto(url + "/interview");
+      await expect(paperUserPage).toHaveURL(new RegExp("/papers$"));
+      await paperUserPage.locator(".brand-home").click();
+      await expect(paperUserPage).toHaveURL(url + "/");
+      await expect(paperUserPage.locator(".home-page")).toBeVisible();
+      await paperUserPage.locator("#nav a", { hasText: "最新论文" }).click();
+      await expect(paperUserPage).toHaveURL(new RegExp("/papers$"));
+      const paperFeatured = paperUserPage.locator("#today-papers");
+      await expect(paperFeatured).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        paperUserPage.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(0);
+      const userOffWrite = waitForFeaturedWrite(paperUserPage);
+      await paperFeatured.click();
+      expect((await userOffWrite).status()).toBe(200);
+      await expect(paperFeatured).toHaveAttribute("aria-pressed", "false");
+      await paperUserPage.reload();
+      await expect(paperFeatured).toHaveAttribute("aria-pressed", "false");
+      const userOnWrite = waitForFeaturedWrite(paperUserPage);
+      await paperFeatured.click();
+      expect((await userOnWrite).status()).toBe(200);
+      await expect(paperFeatured).toHaveAttribute("aria-pressed", "true");
+      await paperUserPage.reload();
+      await expect(paperFeatured).toHaveAttribute("aria-pressed", "true");
+      await page.reload();
+      await expect(adminFeatured).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      if (paperUserContext) await paperUserContext.close();
+      if (adminSecondContext) await adminSecondContext.close();
+      if (paperUserId)
+        await adminContext.request.post(url + "/api/admin/users", {
+          data: { action: "delete", id: paperUserId },
+        });
+    }
     if (errors.length) throw Error(errors.join("\n"));
+    let touristId = null;
+    let guestContext = null;
+    try {
+      const noteItem = editableIndex.items.find(
+        (item) => item.section === "notes" && !item.isIndex,
+      );
+      const noteCategoryKey = `${noteItem.section}::${noteItem.category}`;
+      const createTourist = await adminContext.request.post(
+        url + "/api/admin/users",
+        {
+          data: {
+            action: "create",
+            username: "Tourist",
+            password: "TemporaryTouristPassword-" + Date.now(),
+            permissions: {
+              visible: [noteCategoryKey, "papers::智能体 Agent"],
+              edit: false,
+              create: false,
+              delete: false,
+            },
+          },
+        },
+      );
+      expect(createTourist.status()).toBe(200);
+      const usersPayload = await (
+        await adminContext.request.get(url + "/api/admin/users")
+      ).json();
+      touristId = usersPayload.users.find(
+        (user) => user.username === "Tourist",
+      ).id;
+
+      guestContext = await browser.newContext();
+      const guestPage = await guestContext.newPage();
+      const guestErrors = [];
+      const guestStartupApis = [];
+      guestPage.on("pageerror", (error) =>
+        guestErrors.push(error.stack || error.message),
+      );
+      guestPage.on("request", (request) => {
+        const pathname = new URL(request.url()).pathname;
+        if (["/api/config", "/api/auth/me", "/api/state"].includes(pathname)) {
+          guestStartupApis.push(pathname);
+        }
+      });
+
+      await guestPage.goto(url + "/");
+      await expect(guestPage.locator(".home-page")).toBeVisible();
+      await expect(guestPage.locator(".login-card")).toHaveCount(0);
+      expect(guestStartupApis).toEqual([]);
+      await expect(guestPage.locator("#login-button")).toBeVisible();
+      await expect(guestPage.locator("#login-button")).toContainText("登录");
+      await expect(guestPage.locator("#account-button")).toHaveCount(0);
+      await expect(guestPage.locator("#edit-home-profile")).toHaveCount(0);
+      await expect(guestPage.locator("#nav a")).toHaveText([
+        "笔记",
+        "最新论文",
+      ]);
+
+      await guestPage.setViewportSize({ width: 390, height: 844 });
+      await expect(guestPage.locator("#login-button")).toBeVisible();
+      expect(
+        await guestPage.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await guestPage.setViewportSize({ width: 1280, height: 800 });
+
+      await guestPage.goto(url + "/notes");
+      await expect(guestPage.locator("[data-save]")).toHaveCount(0);
+
+      await guestPage.goto(url + "/notes?id=" + noteItem.id);
+      await expect(guestPage.locator(".article-title")).toBeVisible();
+      await expect(guestPage.locator("[data-save]")).toHaveCount(0);
+      await expect(guestPage.locator("#edit-markdown")).toHaveCount(0);
+      await expect(guestPage.locator("#delete-document")).toHaveCount(0);
+
+      await guestPage.goto(url + "/saved");
+      await expect(guestPage.locator(".login-card")).toBeVisible();
+      await expect(guestPage.locator(".login-guest-back")).toBeVisible();
+      await guestPage.locator(".login-guest-back").click();
+      await expect(guestPage).toHaveURL(url + "/");
+      await expect(guestPage.locator(".home-page")).toBeVisible();
+      await expect(guestPage.locator("#login-button")).toBeVisible();
+
+      await guestPage.goto(url + "/interview");
+      await expect(guestPage).toHaveURL(new RegExp("/notes$"));
+
+      await guestPage.goto(url + "/papers");
+      await guestPage.locator("#today-papers").click();
+      await expect(
+        guestPage.locator(".card h2", { hasText: "图表示例" }),
+      ).toHaveCount(1);
+      await expect(
+        guestPage.locator(".card h2", { hasText: "视觉示例" }),
+      ).toHaveCount(0);
+      await guestPage.locator(".card h2", { hasText: "图表示例" }).click();
+      const guestPaperImg = guestPage.locator("#article-body img");
+      await expect(guestPaperImg).toBeVisible();
+      await expect
+        .poll(() =>
+          guestPaperImg.evaluate((img) => img.complete && img.naturalWidth > 0),
+        )
+        .toBe(true);
+
+      await guestPage.locator("#login-button").click();
+      await expect(guestPage).toHaveURL(new RegExp("/login$"));
+      await expect(guestPage.locator(".login-card")).toBeVisible();
+      await expect(guestPage.locator(".login-guest-back")).toBeVisible();
+      await guestPage.locator(".login-guest-back").click();
+      await expect(guestPage).toHaveURL(url + "/");
+      await expect(guestPage.locator(".home-page")).toBeVisible();
+      await expect(guestPage.locator("#login-button")).toBeVisible();
+
+      await guestPage.locator("#login-button").click();
+      await expect(guestPage.locator(".login-card")).toBeVisible();
+      await guestPage.locator("[name=username]").fill("admin");
+      await guestPage.locator("[name=password]").fill(password);
+      await guestPage.locator(".login-card button").click();
+      await expect(guestPage).toHaveURL(url + "/");
+      await expect(guestPage.locator("#account-button")).toBeVisible();
+      await expect(guestPage.locator("#edit-home-profile")).toBeVisible();
+      await expect(guestPage.locator("#login-button")).toHaveCount(0);
+
+      await guestPage.locator("#account-button").click();
+      await guestPage.locator("#logout").click();
+      await expect(guestPage).toHaveURL(url + "/");
+      await expect(guestPage.locator(".home-page")).toBeVisible();
+      await expect(guestPage.locator("#login-button")).toBeVisible();
+      await expect(guestPage.locator("#account-button")).toHaveCount(0);
+
+      expect(guestErrors).toEqual([]);
+    } finally {
+      if (guestContext) await guestContext.close();
+      if (touristId)
+        await adminContext.request.post(url + "/api/admin/users", {
+          data: { action: "delete", id: touristId },
+        });
+    }
     console.log(
-      "PASS: login UI, gear submenu, add/delete users, restricted navigation/actions, local and external bookmarks across browsers, private favorites and logout",
+      "PASS: login UI, gear submenu, add/delete users, restricted navigation/actions, local and external bookmarks across browsers, private favorites, logout, and Tourist guest browsing/login flow",
     );
   } finally {
     if (id)

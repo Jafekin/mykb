@@ -42,7 +42,7 @@ class LocalIndex:
         self.matches = cache_matches
         self.index = self.project / 'dist/data/index.json'
         self.sections = [(name, CONTENT_ROOT / folder) for name, folder in (
-            ('interview', '面试题'), ('problems', '手撕题'), ('learning', '学习路径'), ('papers', '最新论文'))]
+            ('interview', '面试题'), ('problems', '手撕题'), ('learning', '学习路径'), ('papers', '最新论文'), ('news', '新闻'))]
         self.sections.append(('notes', NOTES_ROOT))
 
     def snapshot(self):
