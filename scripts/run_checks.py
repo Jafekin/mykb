@@ -1,4 +1,5 @@
 """Run the application checks in a fresh disposable project, never on live data."""
+import base64
 import os
 import shutil
 import socket
@@ -39,6 +40,16 @@ with tempfile.TemporaryDirectory(prefix='mykb-checks-') as temporary:
     note_fixture = next((root/'knowledge-base/note').rglob('*.md'))
     with note_fixture.open('a') as handle:
         handle.write('\n' + '加载测试正文。' * 60 + '\n\n仅正文搜索标记XYZ。\n')
+    png_fixture = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRX0AAAAASUVORK5CYII=')
+    for category, doc_name, title, asset_name in (
+        ('智能体 Agent', '图表示例.md', '图表示例', 'test-fig1.png'),
+        ('计算机视觉', '视觉示例.md', '视觉示例', 'cv-fig1.png'),
+    ):
+        paper_dir = root/'knowledge-base'/'最新论文'/category
+        asset_path = paper_dir/'assets'/asset_name
+        asset_path.parent.mkdir(parents=True, exist_ok=True)
+        asset_path.write_bytes(png_fixture)
+        (paper_dir/doc_name).write_text(f'# {title}\n\n![示例图](assets/{asset_name})\n')
     run('python3','scripts/import_content.py')
     run('node','scripts/build.mjs')
     with (root/'server.log').open('w+') as log:

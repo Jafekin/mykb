@@ -2,7 +2,7 @@ import { loadEditor } from "./editor-loader.js";
 import { documentTemplate } from "./document-templates.js";
 
 const labels = {
-  notes: "Note",
+  notes: "笔记",
   interview: "面试题",
   problems: "手撕题",
   learning: "学习路径",

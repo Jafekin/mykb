@@ -17,8 +17,6 @@ def source_signature(sections):
             relative = path.relative_to(root)
             if any(part.startswith('.') for part in relative.parts) or not path.is_file():
                 continue
-            if path.suffix != '.md' and section != 'notes':
-                continue
             stat = path.stat()
             digest.update(str((section, relative.as_posix(), stat.st_size, stat.st_mtime_ns)).encode())
     return digest.hexdigest()

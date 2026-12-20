@@ -311,7 +311,7 @@ body.yellow-theme header::after {
   height: var(--size-sm);
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 7px;
   background: transparent;
   flex: 0 0 var(--size-sm);
   transition: transform 200ms var(--ease);
@@ -1696,7 +1696,6 @@ body.yellow-theme .cards:not(.grid-cards) .card[data-done="1"]::after {
 
 /* Bookish prose typography */
 .prose {
-  max-width: 44em;
   font-size: 16px;
   line-height: 1.88;
   color: var(--text);

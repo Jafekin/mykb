@@ -96,6 +96,25 @@ class CacheTests(unittest.TestCase):
         (self.notes / '.DS_Store').write_text('ignored')
         self.assertTrue(self.build()['cached'])
 
+    def test_content_section_assets_and_cache(self):
+        paper = self.root / 'knowledge-base/最新论文/智能体 Agent/paper.md'
+        asset = paper.parent / 'assets/fig1.png'
+        asset.parent.mkdir(parents=True)
+        paper.write_text('# Paper\n\n![fig](assets/fig1.png)\n')
+        asset.write_bytes(b'png-v1')
+        self.build()
+        output = self.root / 'dist/content-files/04-论文/智能体 Agent/assets/fig1.png'
+        self.assertEqual(output.read_bytes(), b'png-v1')
+        self.assertTrue(self.build()['cached'])
+        asset.write_bytes(b'png-v2-longer')
+        self.build()
+        self.assertEqual(output.read_bytes(), b'png-v2-longer')
+        asset.unlink()
+        self.build()
+        self.assertFalse(output.exists())
+        (paper.parent / '.DS_Store').write_text('ignored')
+        self.assertTrue(self.build()['cached'])
+
     def test_force_rebuild(self):
         before = self.index()['generatedAt']
         self.build('--force')

@@ -16,7 +16,7 @@ SECTIONS = [
     ('problems', SOURCE / '手撕题', '手撕题', '03-手撕题'),
     ('learning', SOURCE / '学习路径', '学习路径', '01-学习路径'),
     ('papers', SOURCE / '最新论文', '最新论文', '04-论文'),
-    ('notes', NOTE_SOURCE, 'Note', 'notes'),
+    ('notes', NOTE_SOURCE, '笔记', 'notes'),
 ]
 if not SOURCE.is_dir():
     if (OUT / 'index.json').exists():
@@ -43,7 +43,7 @@ with build_lock(OUT / '.build.lock'):
         for record in json.loads(content_migration_file.read_text())
     } if content_migration_file.exists() else {}
     signature = source_signature(SECTIONS)
-    if previous.get('creationTimeVersion') == 2 and previous.get('excerptVersion') == 2 and '--force' not in sys.argv and cache_matches(OUT / 'index.json', signature) and (OUT / 'articles').is_dir():
+    if previous.get('creationTimeVersion') == 2 and previous.get('excerptVersion') == 2 and previous.get('assetsVersion') == 2 and '--force' not in sys.argv and cache_matches(OUT / 'index.json', signature) and (OUT / 'articles').is_dir():
         print(json.dumps({'cached': True, 'message': 'Source unchanged; using cached index'}))
         raise SystemExit(0)
     articles_dir = OUT / 'articles'
@@ -101,26 +101,59 @@ with build_lock(OUT / '.build.lock'):
                         excerpt=article_excerpt(body, prefer_summary=section == 'papers'), search=summary.lower())
             items.append(item)
             atomic_json(OUT / 'articles' / f'{article_id}.json', dict(id=article_id, body=body))
-    note_files = PROJECT / 'dist' / 'note-files'
-    valid_assets = set()
-    for file in NOTE_SOURCE.rglob('*'):
-        relative = file.relative_to(NOTE_SOURCE)
-        if not file.is_file() or file.suffix.lower() == '.md' or any(part.startswith('.') for part in relative.parts): continue
-        target = note_files / relative; valid_assets.add(target)
+    def copy_asset(source_file, target):
         target.parent.mkdir(parents=True, exist_ok=True)
-        source_stat = file.stat()
-        if target.exists() and target.stat().st_size == source_stat.st_size and target.stat().st_mtime_ns == source_stat.st_mtime_ns:
-            continue
+        source_stat = source_file.stat()
+        if target.exists():
+            target_stat = target.stat()
+            if (target_stat.st_size == source_stat.st_size and
+                    target_stat.st_mtime_ns == source_stat.st_mtime_ns and
+                    (target_stat.st_mode & 0o400)):
+                return
         temporary = target.with_name('.' + target.name + '.cache-tmp')
         try:
-            shutil.copy2(file, temporary)
+            shutil.copyfile(source_file, temporary)
+            os.chmod(temporary, (source_stat.st_mode & 0o777) | 0o600)
+            os.utime(temporary, ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns))
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-    if note_files.exists():
-        for asset in note_files.rglob('*'):
-            if asset.is_file() and asset not in valid_assets: asset.unlink()
-    manifest = dict(creationTimeVersion=2, excerptVersion=2, sourceSignature=signature, generatedAt=datetime.now(timezone.utc).isoformat(), sources=[str(SOURCE), str(NOTE_SOURCE)],
+
+    def prune_assets(root_dir, valid_paths):
+        if not root_dir.exists():
+            return
+        for asset in list(root_dir.rglob('*')):
+            if asset.is_file() and asset not in valid_paths:
+                asset.unlink()
+        for directory in sorted((path for path in root_dir.rglob('*') if path.is_dir()), reverse=True):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
+    note_files = PROJECT / 'dist' / 'note-files'
+    valid_note_assets = set()
+    for file in NOTE_SOURCE.rglob('*'):
+        relative = file.relative_to(NOTE_SOURCE)
+        if not file.is_file() or file.suffix.lower() == '.md' or any(part.startswith('.') for part in relative.parts): continue
+        target = note_files / relative
+        valid_note_assets.add(target)
+        copy_asset(file, target)
+    prune_assets(note_files, valid_note_assets)
+
+    content_files = PROJECT / 'dist' / 'content-files'
+    valid_content_assets = set()
+    for section, root, label, prefix in SECTIONS:
+        if section == 'notes' or not root.is_dir(): continue
+        for file in root.rglob('*'):
+            relative = file.relative_to(root)
+            if not file.is_file() or file.suffix.lower() == '.md' or any(part.startswith('.') for part in relative.parts): continue
+            target = content_files / prefix / relative
+            valid_content_assets.add(target)
+            copy_asset(file, target)
+    prune_assets(content_files, valid_content_assets)
+
+    manifest = dict(creationTimeVersion=2, excerptVersion=2, assetsVersion=2, sourceSignature=signature, generatedAt=datetime.now(timezone.utc).isoformat(), sources=[str(SOURCE), str(NOTE_SOURCE)],
         items=items, paths=paths, aliases=aliases,
         sections=[dict(id=section, name=label, count=sum(item['section'] == section and not item['isIndex'] for item in items))
                   for section, _, label, _ in SECTIONS])

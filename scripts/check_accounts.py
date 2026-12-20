@@ -8,6 +8,11 @@ def call(opener,path,body=None,method=None):
  try:
   with opener.open(request,timeout=20) as response:return response.status,json.loads(response.read()) if method!='HEAD' else None
  except urllib.error.HTTPError as error:return error.code,json.loads(error.read()) if method!='HEAD' else None
+def call_raw(opener,path,method=None):
+ request=urllib.request.Request(BASE+path,method=method)
+ try:
+  with opener.open(request,timeout=20) as response:return response.status,response.read() if method!='HEAD' else b''
+ except urllib.error.HTTPError as error:return error.code,error.read() if method!='HEAD' else b''
 admin=client();guest=client();anon=client()
 password=(Path(__file__).resolve().parent.parent/'private/admin-initial-password.txt').read_text().split('初始密码：')[1].splitlines()[0]
 assert call(anon,'/data/index.json')[0]==401
@@ -29,6 +34,30 @@ try:
  assert call(guest,'/api/articles/'+allowed['id'],{'body':'must not write'})[0]==403
  assert call(guest,'/api/articles/'+allowed['id']+'/delete',{})[0]==403
  assert call(guest,'/api/articles',{'section':'notes','category':allowed['category'],'title':'must not create','body':'x'})[0]==403
+ agent_img='/content-files/04-%E8%AE%BA%E6%96%87/%E6%99%BA%E8%83%BD%E4%BD%93%20Agent/assets/test-fig1.png'
+ cv_img='/content-files/04-%E8%AE%BA%E6%96%87/%E8%AE%A1%E7%AE%97%E6%9C%BA%E8%A7%86%E8%A7%89/assets/cv-fig1.png'
+ assert call_raw(anon,agent_img)[0]==401
+ assert call_raw(anon,agent_img,method='HEAD')[0]==401
+ assert call_raw(anon,cv_img)[0]==401
+ assert call_raw(anon,cv_img,method='HEAD')[0]==401
+ status,raw=call_raw(admin,agent_img);assert status==200 and raw.startswith(b'\x89PNG')
+ status,raw=call_raw(admin,cv_img);assert status==200 and raw.startswith(b'\x89PNG')
+ assert call_raw(admin,'/content-files/../private/accounts.sqlite3')[0] in (403,404)
+ assert call_raw(admin,'/content-files/%2e%2e/private/accounts.sqlite3')[0] in (403,404)
+ assert call_raw(guest,'/content-files/%2e%2e/data/articles/'+hidden['id']+'.json')[0]==403
+ assert call_raw(guest,agent_img)[0]==403
+ assert call_raw(guest,cv_img)[0]==403
+ paper_username='paper_'+secrets.token_hex(4);paper_pw=secrets.token_urlsafe(16);paper_user=None
+ assert call(admin,'/api/admin/users',{'action':'create','username':paper_username,'password':paper_pw,'permissions':{'visible':['papers::智能体 Agent']}})[0]==200
+ paper_user=next(u for u in call(admin,'/api/admin/users')[1]['users'] if u['username']==paper_username)
+ try:
+  paper_client=client()
+  assert call(paper_client,'/api/auth/login',{'username':paper_username,'password':paper_pw})[0]==200
+  status,raw=call_raw(paper_client,agent_img);assert status==200 and raw.startswith(b'\x89PNG')
+  assert call_raw(paper_client,cv_img)[0]==403
+ finally:
+  if paper_user:
+   call(admin,'/api/admin/users',{'action':'delete','id':paper_user['id']})
  assert call(guest,'/api/state',{'key':'saved','value':{allowed['id']:True}})[0]==200
  tags={'local:'+allowed['id']:['待读','技术']}
  assert call(guest,'/api/state',{'key':'savedTags','value':tags})[0]==200

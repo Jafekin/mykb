@@ -2,7 +2,7 @@
 import argparse, collections, hashlib, json, os, re, resource, shutil, sys, subprocess, tempfile, threading, time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlsplit, unquote, urljoin, parse_qs
+from urllib.parse import urlsplit, unquote, urljoin, parse_qs, quote
 import posixpath
 import gzip
 from http_compression import accepts_gzip
@@ -103,6 +103,24 @@ def source_path_for(item):
     if target.suffix.lower() != ".md" or root not in target.parents:
         raise ValueError("内容路径无效")
     return target
+
+def resolve_attachment_ref(item, raw_src):
+    src = (raw_src or '').strip()
+    if src.startswith('<') and '>' in src:
+        src = src[1:src.index('>')].strip()
+    else:
+        src = re.split(r'\s+["\']', src, maxsplit=1)[0].strip()
+    if not src or src.startswith('/') or urlsplit(src).scheme:
+        return None
+    base = '/' + '/'.join(quote(part, safe='') for part in item['path'].split('/'))
+    if item['section'] == 'notes':
+        if src.startswith('assets/'):
+            relative = posixpath.normpath(unquote(urlsplit(src).path)).lstrip('/')
+        else:
+            relative = posixpath.normpath(unquote(urlsplit(urljoin(base, src)).path)).lstrip('/').removeprefix('notes/')
+        return '/note-files/' + relative
+    relative = posixpath.normpath(unquote(urlsplit(urljoin(base, src)).path)).lstrip('/')
+    return '/content-files/' + relative
 
 def save_article(article_id, body, revision):
     if not isinstance(body, str) or not body.strip():
@@ -305,6 +323,12 @@ def run_judge(problem_id, source):
         CONCURRENCY.release()
 
 class Handler(SimpleHTTPRequestHandler):
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".ico": "image/x-icon",
+        ".webmanifest": "application/manifest+json",
+    }
+
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(ROOT),**kwargs)
 
@@ -464,8 +488,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         summary_index = parse_qs(urlsplit(self.path).query).get('view') == ['summary']
         path=self.request_path()
-        self.path=path
-        public=path in ('/api/config','/','/login','/index.html','/style.css','/favicon.svg','/logo.svg','/jkb-logo-v2.png','/interview','/problems','/learning','/papers','/notes','/saved') or path.startswith('/assets/')
+        self.path=quote(path, safe='/')
+        public=path in ('/api/config','/','/login','/index.html','/style.css','/favicon.ico','/favicon.svg','/favicon-16x16.png','/favicon-32x32.png','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/site.webmanifest','/logo.svg','/jkb-logo-v2.png','/interview','/problems','/learning','/papers','/notes','/saved') or path.startswith('/assets/')
         user=None
         if not public:
             user=self.require_user()
@@ -492,26 +516,38 @@ class Handler(SimpleHTTPRequestHandler):
             if not path.endswith('.json') or not self.allowed_article(user,article_id):self.json_response(403,{'message':'没有访问此文档的权限'});return
         elif path.startswith('/data/'):
             self.json_response(403,{'message':'不允许访问此文件'});return
-        if path.startswith('/note-files/'):
-            target=ROOT / path.lstrip('/')
-            if not target.is_file():self.json_response(404,{'message':'附件不存在'});return
-            data=json.loads(INDEX.read_text(encoding='utf-8'))
-            notes=[item for item in data['items'] if item['section']=='notes']
-            if any(not accounts.visible(user,item) for item in notes):
-                permitted=False
-                for item in notes:
-                    if not accounts.visible(user,item):continue
-                    article=ROOT / 'data' / 'articles' / (item['id']+'.json')
-                    body=json.loads(article.read_text(encoding='utf-8'))['body']
-                    references=re.findall(r'!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["\']([^"\']+)',body)
-                    for markdown_src,html_src in references:
-                        src=(markdown_src or html_src).strip().strip('<>').split(' "')[0]
-                        if urlsplit(src).scheme:continue
-                        relative=src if src.startswith('assets/') else unquote(urlsplit(urljoin('/'+item['path'],src)).path).lstrip('/').removeprefix('notes/')
-                        if '/note-files/'+relative==path:permitted=True;break
-                    if permitted:break
-                if not permitted:self.json_response(403,{'message':'没有访问此附件的权限'});return
-        if not public and not (path.startswith('/api/') or path.startswith('/data/articles/') or path.startswith('/note-files/')):
+        if path.startswith('/note-files/') or path.startswith('/content-files/'):
+            is_notes=path.startswith('/note-files/')
+            base_dir=(ROOT / ('note-files' if is_notes else 'content-files')).resolve()
+            target=(ROOT / path.lstrip('/')).resolve()
+            if base_dir not in target.parents or not target.is_file():self.json_response(404,{'message':'附件不存在'});return
+            if is_notes:
+                section='notes'
+                rel_content=''
+            else:
+                rel_content=path.removeprefix('/content-files/')
+                section=next((key for key, (_, prefix) in SECTION_SOURCES.items() if key!='notes' and rel_content.startswith(prefix+'/')), None)
+                if not section:self.json_response(404,{'message':'附件不存在'});return
+            if not user['admin'] and user['permissions'].get('visible') is not None:
+                data=json.loads(INDEX.read_text(encoding='utf-8'))
+                section_items=[item for item in data['items'] if item['section']==section]
+                if not section_items or any(not accounts.visible(user,item) for item in section_items):
+                    visible_items=[item for item in section_items if accounts.visible(user,item)]
+                    if not is_notes:
+                        target_dir=posixpath.dirname(rel_content)
+                        visible_items.sort(key=lambda item: not (target_dir==posixpath.dirname(item['path']) or target_dir.startswith(posixpath.dirname(item['path'])+'/')))
+                    permitted=False
+                    for item in visible_items:
+                        article=ROOT / 'data' / 'articles' / (item['id']+'.json')
+                        if not article.is_file():continue
+                        body=json.loads(article.read_text(encoding='utf-8'))['body']
+                        references=re.findall(r'!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["\']([^"\']+)',body)
+                        for markdown_src,html_src in references:
+                            if resolve_attachment_ref(item, markdown_src or html_src)==path:
+                                permitted=True;break
+                        if permitted:break
+                    if not permitted:self.json_response(403,{'message':'没有访问此附件的权限'});return
+        if not public and not (path.startswith('/api/') or path.startswith('/data/articles/') or path.startswith('/note-files/') or path.startswith('/content-files/')):
             self.json_response(404,{'message':'Not found'});return
         if path.startswith("/api/articles/"):
             if not self.allowed_article(user,path.removeprefix('/api/articles/')):
@@ -571,7 +607,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-        self.send_header("Cache-Control","no-store" if self.request_path().startswith(("/api/", "/data/", "/note-files/")) else "no-cache")
+        self.send_header("Cache-Control","no-store" if self.request_path().startswith(("/api/", "/data/", "/note-files/", "/content-files/")) else "no-cache")
         super().end_headers()
 
 if __name__ == "__main__":

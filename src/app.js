@@ -49,19 +49,19 @@ document.querySelector("#back-to-top").addEventListener("click", () => {
     pane.scrollTo({ top: 0, behavior });
 });
 const brandThemeButton = document.querySelector("#brand-theme");
-let configuredLogo = "/logo.svg?v=hand-3";
+let configuredLogo = "/logo.svg?v=hand-4";
 function applyAccentTheme(theme) {
   const yellow = theme === "yellow";
   document.body.classList.toggle("yellow-theme", yellow);
   const label = yellow ? "切换到纯粹黑白主题" : "切换到朱印暖纸主题";
   brandThemeButton.setAttribute("aria-label", label);
   brandThemeButton.title = label;
-  const logo = yellow ? "/assets/logo-warm.svg?v=hand-3" : configuredLogo;
+  const logo = yellow ? "/assets/logo-warm.svg?v=hand-4" : configuredLogo;
   brandThemeButton.querySelector("img").src = logo;
-  for (const icon of document.querySelectorAll(
-    'link[rel="icon"], link[rel="apple-touch-icon"]',
-  ))
-    icon.href = !yellow && icon.rel === "icon" ? "/favicon.svg?v=hand-3" : logo;
+  const svgIcon = document.querySelector(
+    'link[rel="icon"][type="image/svg+xml"]',
+  );
+  if (svgIcon) svgIcon.href = yellow ? logo : "/favicon.svg?v=hand-4";
 }
 applyAccentTheme("blue");
 const { siteName, siteLogo } = await api("/api/config");
@@ -74,7 +74,7 @@ brand.querySelector("img").alt = siteName;
 // Migrate the previous local logo while a running server still has old config.
 configuredLogo =
   siteLogo === "/jkb-logo-v2.png" || siteLogo.startsWith("/logo.svg")
-    ? "/logo.svg?v=hand-3"
+    ? "/logo.svg?v=hand-4"
     : siteLogo;
 applyAccentTheme(
   document.body.classList.contains("yellow-theme") ? "yellow" : "blue",
@@ -169,7 +169,7 @@ function modifiedTime(item) {
   return `<time class="modified-time" datetime="${esc(item.modifiedAt)}" title="北京时间">修改于 ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}</time>`;
 }
 const labels = {
-  notes: "Note",
+  notes: "笔记",
   papers: "最新论文",
   learning: "学习路径",
   interview: "面试题",
@@ -495,6 +495,34 @@ function markdown(s) {
     ADD_TAGS: ["annotation", "semantics"],
     ADD_ATTR: ["encoding"],
   });
+}
+function resolveArticleImageSrc(item, src) {
+  if (!src || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(src)) return null;
+  if (item.personal || !item.path) return null;
+  const base =
+    "https://local.invalid/" +
+    item.path.split("/").map(encodeURIComponent).join("/");
+  if (item.section === "notes") {
+    let rel;
+    if (src.startsWith("assets/")) rel = src;
+    else {
+      try {
+        rel = decodeURIComponent(new URL(src, base).pathname.slice(1)).replace(
+          /^notes\//,
+          "",
+        );
+      } catch {
+        rel = src;
+      }
+    }
+    return "/note-files/" + rel.split("/").map(encodeURIComponent).join("/");
+  }
+  try {
+    const rel = decodeURIComponent(new URL(src, base).pathname.slice(1));
+    return "/content-files/" + rel.split("/").map(encodeURIComponent).join("/");
+  } catch {
+    return null;
+  }
 }
 function nav(section) {
   $(".brand-home").href =
@@ -1089,7 +1117,7 @@ async function renderArticle(item, sequence) {
         `<details class="answer"><summary>查看参考答案</summary>${markdown(body.slice(answerAt))}</details>`
       : markdown(body);
   $("#app").innerHTML =
-    `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span><a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a><span> / 阅读</span></div><article class="article-card">${paper ? paper.html : `${documentTag(item)}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link">${articleAction("copy", "复制链接")}</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body">${rendered}</div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><div class="editor-head"><h2>我的练习草稿</h2><span class="editor-badge" aria-hidden="true">PYTHON<span class="editor-caret">▍</span></span></div><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article></main><aside class="toc"><div class="section-rule"></div><h3>CONTENTS · 本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
+    `<div class="detail-layout"><main id="main"><div class="breadcrumb"><a href="/${item.section}">${labels[item.section]}</a><span> / </span><a href="/${item.section}?category=${encodeURIComponent(item.category)}">${esc(item.category)}</a><span> / 阅读</span></div><article class="article-card">${paper ? paper.html : `${documentTag(item)}${item.difficulty ? ` <span class="tag ${esc(item.difficulty.toLowerCase())}">${esc(item.difficulty)}</span>` : ""}<h1 class="article-title">${esc(item.title)}</h1>`}<div class="article-actions"><button class="outline-button ${saved[item.id] ? "selected" : ""}" data-save="${item.id}" aria-pressed="${!!saved[item.id]}">${articleAction("save", saved[item.id] ? "已收藏" : "收藏")}</button><button class="outline-button ${progress[item.id] ? "selected" : ""}" id="complete" aria-pressed="${!!progress[item.id]}">${articleAction("complete", progress[item.id] ? "已学完" : "标记学完")}</button><button class="outline-button" id="download">${articleAction("download", "下载 Markdown")}</button><button class="outline-button" id="copy-link">${articleAction("copy", "复制链接")}</button><button class="outline-button" id="edit-markdown">${articleAction("edit", "编辑文章")}</button></div><div class="prose" id="article-body"></div><section class="markdown-editor" id="markdown-editor" hidden><div class="markdown-editor-head"><div><h2>编辑 Markdown</h2><p>保存后将直接更新知识库中的原始文件。</p></div><div class="markdown-editor-actions"><button class="outline-button" id="markdown-preview">预览</button><button class="primary-button" id="save-markdown">保存修改</button></div></div><textarea id="markdown-source" spellcheck="false" aria-label="Markdown 内容"></textarea><div class="prose markdown-preview" id="markdown-preview-body" hidden></div><p class="markdown-status" id="markdown-status">尚未保存</p></section>${item.section === "problems" && !item.isIndex && !["专题合集", "公司合集"].includes(item.category) ? `<section class="editor"><div class="editor-head"><h2>我的练习草稿</h2><span class="editor-badge" aria-hidden="true">PYTHON<span class="editor-caret">▍</span></span></div><textarea id="draft" spellcheck="false" aria-label="练习代码草稿"></textarea><div class="editor-toolbar">${item.judgeable ? '<button class="primary-button" id="judge-code">▶ 提交评测</button>' : '<button class="outline-button" disabled>暂未配置自动评测</button>'}<button class="outline-button" id="download-code">下载代码</button><button class="outline-button" id="reset-code">恢复起步代码</button></div><div id="judge-result" class="judge-result" hidden></div></section>` : ""}</article></main><aside class="toc"><div class="section-rule"></div><h3>CONTENTS · 本页目录</h3><div id="toc-links"></div><hr><a class="back-to-section" href="/${item.section}">${articleAction("back", `返回 ${labels[item.section]}`)}</a></aside></div>`;
   if (item.section === "learning") {
     const layout = $(".detail-layout");
     layout.className = "layout learning-layout";
@@ -1120,6 +1148,26 @@ async function renderArticle(item, sequence) {
     $(".detail-layout").classList.add("practice-layout");
   }
   const article = $("#article-body");
+  const fragment = document.createElement("template");
+  fragment.innerHTML = rendered;
+  fragment.content.querySelectorAll("img").forEach((img) => {
+    const src = img.getAttribute("src") || "";
+    const resolved = resolveArticleImageSrc(item, src);
+    if (resolved) img.src = resolved;
+    const isLocal =
+      resolved !== null || /^\/(?:note|content)-files\//.test(src);
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => {
+      const note = document.createElement("p");
+      note.className = "footer-note";
+      note.textContent = isLocal
+        ? "本地图片加载失败（附件缺失或未同步索引）。"
+        : "图片未缓存，联网后可查看原文图片。";
+      img.replaceWith(note);
+    };
+  });
+  article.append(fragment.content);
   if (item.modifiedAt) {
     const metadata = document.createElement("div");
     metadata.className = "article-modified";
@@ -1248,34 +1296,6 @@ async function renderArticle(item, sequence) {
     } catch {
       a.removeAttribute("href");
     }
-  });
-  article.querySelectorAll("img").forEach((img) => {
-    const src = img.getAttribute("src") || "";
-    if (item.section === "notes" && !/^(https?:|data:|\/)/i.test(src)) {
-      let rel;
-      if (src.startsWith("assets/")) rel = src;
-      else {
-        try {
-          rel = decodeURIComponent(
-            new URL(src, "https://local.invalid/" + item.path).pathname.slice(
-              1,
-            ),
-          ).replace(/^notes\//, "");
-        } catch {
-          rel = src;
-        }
-      }
-      img.src =
-        "/note-files/" + rel.split("/").map(encodeURIComponent).join("/");
-    }
-    img.loading = "lazy";
-    img.referrerPolicy = "no-referrer";
-    img.onerror = () => {
-      const note = document.createElement("p");
-      note.className = "footer-note";
-      note.textContent = "图片未缓存，联网后可查看原文图片。";
-      img.replaceWith(note);
-    };
   });
   if (item.personal) $(".article-actions [data-save]").remove();
   $("#complete").onclick = () => {

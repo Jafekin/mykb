@@ -34,6 +34,31 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
   const editable = editableIndex.items.find(
     (item) => item.section === "notes" && !item.isIndex,
   );
+  const paperFixture = editableIndex.items.find(
+    (item) => item.section === "papers" && item.title === "图表示例",
+  );
+  expect(paperFixture).toBeTruthy();
+  const failedAssets = [];
+  const onAssetResponse = (response) => {
+    const pathname = new URL(response.url()).pathname;
+    if (pathname.startsWith("/assets/") && response.status() >= 400)
+      failedAssets.push(`${response.status()} ${pathname}`);
+  };
+  page.on("response", onAssetResponse);
+  await page.goto(url + "/papers?id=" + paperFixture.id);
+  const paperImage = page.locator("#article-body img");
+  await expect(paperImage).toBeVisible();
+  expect(await paperImage.getAttribute("src")).toMatch(
+    /\/content-files\/04-%E8%AE%BA%E6%96%87\/%E6%99%BA%E8%83%BD%E4%BD%93%20Agent\/assets\/test-fig1\.png$/,
+  );
+  await expect
+    .poll(() =>
+      paperImage.evaluate((img) => img.complete && img.naturalWidth > 0),
+    )
+    .toBe(true);
+  await expect(page.locator("#article-body .footer-note")).toHaveCount(0);
+  expect(failedAssets).toEqual([]);
+  page.off("response", onAssetResponse);
   for (const section of [
     "notes",
     "interview",

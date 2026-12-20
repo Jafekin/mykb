@@ -49,7 +49,14 @@ await build({
 for (const name of [
   "index.html",
   "style.css",
+  "favicon.ico",
   "favicon.svg",
+  "favicon-16x16.png",
+  "favicon-32x32.png",
+  "apple-touch-icon.png",
+  "icon-192.png",
+  "icon-512.png",
+  "site.webmanifest",
   "logo.svg",
   "logo-mark.svg",
 ])
@@ -86,6 +93,13 @@ await writeFile(
       "</head>",
       '<link rel="stylesheet" href="/assets/app.css"></head>',
     ),
+);
+const manifest = JSON.parse(await readFile("dist/site.webmanifest", "utf8"));
+manifest.name = siteName;
+manifest.short_name = siteName;
+await writeFile(
+  "dist/site.webmanifest",
+  JSON.stringify(manifest, null, 2) + "\n",
 );
 await cp("node_modules/katex/dist/katex.min.css", "dist/assets/katex.min.css");
 await cp("node_modules/katex/dist/fonts", "dist/assets/fonts", {
