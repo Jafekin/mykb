@@ -1,4 +1,5 @@
 import "./account-ui.css";
+import { mountLoginWave } from "./login-wave.js";
 const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -29,16 +30,35 @@ export async function api(path, body) {
   if (!response.ok) throw Error(result.message || "请求失败");
   return result;
 }
-export async function requireSession() {
+function posterLines(siteName) {
+  const clean = String(siteName || "MyKB")
+    .trim()
+    .replace(/‘/g, "’");
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (!words.length) return ["My", "Knowledge", "Base."];
+  const last = words[words.length - 1];
+  words[words.length - 1] = /[.。!！?？]$/.test(last) ? last : last + ".";
+  return words;
+}
+export async function requireSession(siteName = "MyKB") {
   let user;
   try {
     user = (await api("/api/auth/me")).user;
   } catch {}
   if (!user) {
+    const titleHtml = posterLines(siteName)
+      .map((line) => `<span>${esc(line)}</span>`)
+      .join("");
     document.body.classList.add("signed-out");
     document.querySelector("#nav").replaceChildren();
     document.querySelector("#app").innerHTML =
-      `<main class="login-page" id="main"><section class="login-poster" aria-hidden="true"><div class="login-poster-top"><span class="login-poster-kicker">CATALOGUE // ARCHIVE</span><span class="login-poster-vertical">知识库</span></div><div class="login-poster-title"><span>My</span><span>Knowledge</span><span>Base.</span></div><div class="login-poster-index"><span>01 NOTE</span><span>02 PAPERS</span><span>03 PATHS</span><span>04 INTERVIEW</span><span>05 CODE</span><span>06 SAVED</span></div></section><section class="login-panel"><form class="login-card"><p class="eyebrow">SIGN IN / 登录</p><h1>登录知识库</h1><label><span class="login-label">USERNAME / 用户名</span><input name="username" required autocomplete="username" maxlength="40" autofocus></label><label><span class="login-label">PASSWORD / 密码</span><input name="password" type="password" required autocomplete="current-password" maxlength="256"></label><p class="account-error" role="alert"></p><button class="primary-button login-submit" type="submit"><span>登录</span><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></form></section></main>`;
+      `<main class="login-page" id="main"><section class="login-poster" aria-hidden="true"><div class="login-poster-center"><div class="login-poster-title">${titleHtml}</div><div class="login-poster-meta"><span class="login-poster-rule"></span><span>PRIVATE MARKDOWN ARCHIVE</span><span>ED. 2026</span></div></div><div class="login-poster-index"><span>01 NOTE</span><span>02 PAPERS</span><span>03 PATHS</span><span>04 INTERVIEW</span><span>05 CODE</span><span>06 SAVED</span></div></section>`;
+    const loginPage = document.querySelector(".login-page");
+    loginPage.insertAdjacentHTML(
+      "beforeend",
+      `<section class="login-panel"><form class="login-card"><p class="eyebrow">SIGN IN</p><h1>登录知识库</h1><label><span class="login-label">USERNAME</span><input name="username" required autocomplete="username" maxlength="40" autofocus></label><label><span class="login-label">PASSWORD</span><input name="password" type="password" required autocomplete="current-password" maxlength="256"></label><p class="account-error" role="alert"></p><button class="primary-button login-submit" type="submit"><span>SIGN IN</span><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></form></section>`,
+    );
+    mountLoginWave(loginPage);
     user = await new Promise((resolve) => {
       const form = document.querySelector(".login-card");
       form.onsubmit = async (event) => {

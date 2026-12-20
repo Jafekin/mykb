@@ -66,7 +66,10 @@ function applyAccentTheme(theme) {
 applyAccentTheme("blue");
 const { siteName, siteLogo } = await api("/api/config");
 const brand = document.querySelector(".brand");
-brand.querySelector(".brand-home").textContent = siteName;
+brand.querySelector(".brand-home").textContent = siteName.replace(
+  /(\w)[‘'](\w)/g,
+  "$1’$2",
+);
 brand.querySelector("img").alt = siteName;
 // Migrate the previous local logo while a running server still has old config.
 configuredLogo =
@@ -135,7 +138,8 @@ $("#theme").onclick = (event) => {
     })
     .catch(() => {});
 };
-const { user: currentUser, state: accountState } = await requireSession();
+const { user: currentUser, state: accountState } =
+  await requireSession(siteName);
 const can = (action) =>
   currentUser.admin || currentUser.permissions[action] === true;
 const esc = (s) =>
