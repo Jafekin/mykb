@@ -14,6 +14,7 @@ import {
   collectNewsFacets,
   newsHeader,
   newsSidebarFacetButton,
+  renderNewsFacetGroup,
   renderNewsTree,
 } from "./news-tree.js";
 import { sortBookmarks } from "./bookmark-order.js";
@@ -1174,55 +1175,6 @@ function renderList(s) {
     };
     actions.append(featuredButton);
   }
-  if (s.section === "news") {
-    const facets = collectNewsFacets(base);
-    const hasCustomCats =
-      cats.length > 1 || (cats.length === 1 && cats[0] !== "综合");
-    const showCats =
-      hasCustomCats ||
-      (!facets.companies.length && !facets.tags.length && cats.length > 0);
-    const hasGroups = facets.companies.length > 0 || facets.tags.length > 0;
-    $(".sidebar > .side-label").textContent = "新闻标签";
-    $(".side-links").classList.add("news-sidebar-links");
-    $(".side-links").innerHTML =
-      `<button type="button" id="all-news" class="${!s.company && !s.tag && !s.category ? "active" : ""}">全部新闻<span class="count">${base.length}</span></button>${
-        facets.companies.length
-          ? `<p class="side-sublabel">公司 / 机构</p>${facets.companies
-              .map(([name, count]) =>
-                newsSidebarFacetButton(
-                  "company",
-                  name,
-                  count,
-                  s.company === name,
-                ),
-              )
-              .join("")}`
-          : ""
-      }${
-        facets.tags.length
-          ? `<p class="side-sublabel">主题标签</p>${facets.tags
-              .map(([name, count]) =>
-                newsSidebarFacetButton("tag", name, count, s.tag === name),
-              )
-              .join("")}`
-          : ""
-      }${
-        showCats
-          ? `${hasGroups ? '<p class="side-sublabel">栏目分类</p>' : ""}${cats
-              .map(
-                (c) =>
-                  `<button type="button" data-category="${esc(c)}" class="${c === s.category && !s.company && !s.tag ? "active" : ""}">${categoryLabel(c)}<span class="count">${base.filter((x) => x.category === c).length}</span></button>`,
-              )
-              .join("")}`
-          : ""
-      }${
-        !base.length
-          ? '<p class="news-side-hint">在新闻文档顶部填写 <code>**发布时间**</code>、<code>**公司**</code> 与 <code>**标签**</code>，此处会自动生成筛选入口。</p>'
-          : ""
-      }`;
-    $("#all-news").onclick = () =>
-      update({ company: "", tag: "", category: "" });
-  }
   if (s.section === "saved" && !isGuest) {
     const personalButton = document.createElement("button");
     personalButton.id = "new-document";
@@ -1315,39 +1267,117 @@ function renderList(s) {
     $(".side-links").innerHTML =
       `<button type="button" id="all-news" class="${!s.company && !s.tag && !s.category ? "active" : ""}">全部新闻<span class="count">${base.length}</span></button>${
         facets.companies.length
-          ? `<p class="side-sublabel">公司 / 机构</p>${facets.companies
-              .map(([name, count]) =>
-                newsSidebarFacetButton(
-                  "company",
-                  name,
-                  count,
-                  s.company === name,
-                ),
-              )
-              .join("")}`
+          ? renderNewsFacetGroup({
+              kind: "company",
+              label: "公司 / 机构",
+              activePrefix: "公司",
+              entries: facets.companies,
+              activeValue: s.company,
+              renderButton: (name, count, active, extra) =>
+                newsSidebarFacetButton("company", name, count, active, extra),
+            })
           : ""
       }${
         facets.tags.length
-          ? `<p class="side-sublabel">主题标签</p>${facets.tags
-              .map(([name, count]) =>
-                newsSidebarFacetButton("tag", name, count, s.tag === name),
-              )
-              .join("")}`
+          ? renderNewsFacetGroup({
+              kind: "tag",
+              label: "主题标签",
+              activePrefix: "标签",
+              entries: facets.tags,
+              activeValue: s.tag,
+              renderButton: (name, count, active, extra) =>
+                newsSidebarFacetButton("tag", name, count, active, extra),
+            })
           : ""
       }${
         showCats
-          ? `${hasGroups ? '<p class="side-sublabel">栏目分类</p>' : ""}${cats
-              .map(
-                (c) =>
-                  `<button type="button" data-category="${esc(c)}" class="${c === s.category && !s.company && !s.tag ? "active" : ""}">${categoryLabel(c)}<span class="count">${base.filter((x) => x.category === c).length}</span></button>`,
-              )
-              .join("")}`
+          ? renderNewsFacetGroup({
+              kind: "category",
+              label: "栏目分类",
+              activePrefix: "分类",
+              showSublabel: hasGroups,
+              entries: cats.map((c) => [
+                c,
+                base.filter((x) => x.category === c).length,
+              ]),
+              activeValue: !s.company && !s.tag ? s.category : "",
+              renderButton: (c, count, active, extra) =>
+                `<button type="button" data-category="${esc(c)}"${extra ? ' data-news-extra="1"' : ""} class="${active ? "active" : ""}">${categoryLabel(c)}<span class="count">${count}</span></button>`,
+            })
           : ""
       }${
         !base.length
           ? '<p class="news-side-hint">在新闻文档顶部填写 <code>**发布时间**</code>、<code>**公司**</code> 与 <code>**标签**</code>，此处会自动生成筛选入口。</p>'
           : ""
       }`;
+    const resetFacetFilter = (group) => {
+      const input = group.querySelector(".news-facet-search");
+      if (input) input.value = "";
+      group.querySelectorAll(".news-facet-list button").forEach((button) => {
+        button.hidden = false;
+      });
+      const empty = group.querySelector(".news-facet-empty");
+      if (empty) empty.hidden = true;
+    };
+    document.querySelectorAll(".news-facet-toggle").forEach((toggle) => {
+      toggle.onclick = () => {
+        const group = toggle.closest(".news-facet-group");
+        if (!group) return;
+        const expand = !group.hasAttribute("data-open");
+        document.querySelectorAll(".news-facet-group").forEach((other) => {
+          const open = other === group && expand;
+          other.toggleAttribute("data-open", open);
+          other
+            .querySelector(".news-facet-toggle")
+            ?.setAttribute("aria-expanded", String(open));
+        });
+        if (expand) {
+          resetFacetFilter(group);
+          const list = group.querySelector(".news-facet-list");
+          const activeBtn = list?.querySelector("button.active");
+          if (list && activeBtn) {
+            list.scrollTop = Math.max(
+              0,
+              activeBtn.offsetTop - list.offsetTop - 8,
+            );
+          }
+        }
+      };
+    });
+    document.querySelectorAll(".news-facet-more").forEach((button) => {
+      button.onclick = () => {
+        const group = button.closest(".news-facet-group");
+        if (!group) return;
+        const expanded = !group.hasAttribute("data-desktop-expanded");
+        group.toggleAttribute("data-desktop-expanded", expanded);
+        button.setAttribute("aria-expanded", String(expanded));
+        button.textContent = expanded
+          ? "收起"
+          : `展开其余 ${button.dataset.hiddenCount} 项`;
+        if (!expanded) resetFacetFilter(group);
+      };
+    });
+    document.querySelectorAll(".news-facet-search").forEach((input) => {
+      input.oninput = () => {
+        const group = input.closest(".news-facet-group");
+        if (!group) return;
+        const query = input.value.trim().toLowerCase();
+        let visibleCount = 0;
+        group.querySelectorAll(".news-facet-list button").forEach((button) => {
+          const label = (
+            button.dataset.newsCompany ||
+            button.dataset.newsTag ||
+            button.dataset.category ||
+            ""
+          ).toLowerCase();
+          const match = !query || label.includes(query);
+          button.hidden = !match;
+          if (match) visibleCount += 1;
+        });
+        const empty = group.querySelector(".news-facet-empty");
+        if (empty) empty.hidden = visibleCount > 0;
+      };
+    });
     $("#all-news").onclick = () =>
       update({ company: "", tag: "", category: "" });
   }
@@ -2404,7 +2434,29 @@ async function render() {
     if (sequence === renderSequence) syncScrollIndicators();
   }
 }
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const openGroups = document.querySelectorAll(".news-facet-group[data-open]");
+  if (!openGroups.length) return;
+  openGroups.forEach((group) => {
+    const shouldRestoreFocus = group.contains(document.activeElement);
+    group.removeAttribute("data-open");
+    const toggle = group.querySelector(".news-facet-toggle");
+    toggle?.setAttribute("aria-expanded", "false");
+    if (shouldRestoreFocus) toggle?.focus();
+  });
+});
 document.addEventListener("click", async (e) => {
+  if (!e.target.closest(".news-sidebar-links")) {
+    document
+      .querySelectorAll(".news-facet-group[data-open]")
+      .forEach((group) => {
+        group.removeAttribute("data-open");
+        group
+          .querySelector(".news-facet-toggle")
+          ?.setAttribute("aria-expanded", "false");
+      });
+  }
   const newsCompany = e.target.closest("[data-news-company]");
   if (newsCompany) {
     const company = newsCompany.dataset.newsCompany;

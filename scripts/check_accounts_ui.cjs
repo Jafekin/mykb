@@ -182,6 +182,43 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     expect(layoutCheck.footerOverflow).toEqual([]);
     expect(layoutCheck.saveOverlap).toEqual([]);
   }
+  await page.goto(url + "/news");
+  await expect(page.locator(".news-facet-panel:visible")).toHaveCount(0);
+  const companyToggle = page.locator('[data-news-facet-toggle="company"]');
+  const tagToggle = page.locator('[data-news-facet-toggle="tag"]');
+  await expect(companyToggle).toBeVisible();
+  await expect(tagToggle).toBeVisible();
+  await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(tagToggle).toHaveAttribute("aria-expanded", "false");
+  const collapsedSidebarHeight = await page
+    .locator(".sidebar")
+    .evaluate((el) => el.getBoundingClientRect().height);
+  expect(collapsedSidebarHeight).toBeLessThan(100);
+  await companyToggle.click();
+  await expect(companyToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.locator('.sidebar [data-news-company="Anthropic"]'),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await tagToggle.click();
+  await expect(companyToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(tagToggle).toHaveAttribute("aria-expanded", "true");
+  await page.locator('.sidebar [data-news-tag="Agent"]').click();
+  await expect(page).toHaveURL(/tag=Agent/);
+  await expect(tagToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(tagToggle).toHaveClass(/has-active/);
+  await expect(tagToggle).toContainText("标签：Agent");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.locator("#all-news").click();
+  await expect(page).toHaveURL(/\/news$/);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(url + "/notes?sort=title-asc");
   const expectedTitles = editableIndex.items

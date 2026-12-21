@@ -577,6 +577,10 @@ body.yellow-theme .side-links button.active {
 }
 
 .side-sublabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
@@ -586,6 +590,83 @@ body.yellow-theme .side-links button.active {
   margin: 12px 0 4px;
   padding: 10px 10px 2px;
   border-top: 1px solid var(--line);
+}
+
+.side-sublabel-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.news-facet-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.side-links button.news-facet-toggle {
+  display: none;
+}
+
+.news-facet-panel,
+.news-facet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.news-facet-search-wrap {
+  display: none;
+  margin: 4px 0 6px;
+}
+
+.news-facet-group[data-desktop-expanded] .news-facet-search-wrap {
+  display: block;
+}
+
+.news-facet-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.news-facet-search::placeholder {
+  color: var(--faint);
+}
+
+.news-facet-search:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+.side-links .news-facet-list button[hidden] {
+  display: none;
+}
+
+.news-facet-empty {
+  margin: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.side-links button.news-facet-more {
+  justify-content: flex-start;
+  margin-top: 2px;
+  min-height: 30px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  border-top: 1px dashed var(--line);
+}
+
+.side-links button.news-facet-more::after {
+  margin-left: auto;
 }
 
 .news-side-hint {
@@ -3145,6 +3226,9 @@ details.answer[open] {
     overflow-y: auto;
     scrollbar-gutter: stable;
   }
+  .news-facet-group:not([data-desktop-expanded]) [data-news-extra="1"] {
+    display: none;
+  }
 }
 
 @media (max-width: 1000px) {
@@ -3265,6 +3349,94 @@ details.answer[open] {
   }
   .news-side-hint {
     flex: 0 0 100%;
+  }
+  .news-sidebar-links {
+    margin-bottom: 14px;
+    gap: 6px;
+  }
+  .news-facet-group {
+    display: contents;
+  }
+  .news-facet-group > .side-sublabel,
+  .news-facet-group .news-facet-more {
+    display: none;
+  }
+  .side-links button.news-facet-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    max-width: 100%;
+    padding: 0 9px;
+  }
+  .news-facet-toggle-label {
+    min-width: 0;
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .side-links button.news-facet-toggle::after {
+    margin-left: 2px;
+  }
+  .news-facet-group[data-open] > .news-facet-toggle:not(.has-active) {
+    background: var(--soft);
+    border-color: var(--ink);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .side-links button.news-facet-toggle.has-active {
+    background: var(--invert-bg);
+    border-color: var(--invert-bg);
+    color: var(--invert-fg);
+    font-weight: 600;
+  }
+  .side-links button.news-facet-toggle.has-active .count {
+    color: color-mix(in srgb, var(--invert-fg) 72%, transparent);
+  }
+  .news-facet-group:not([data-open]) .news-facet-panel {
+    display: none;
+  }
+  .news-facet-group[data-open] .news-facet-panel {
+    order: 2;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    margin-top: 4px;
+    padding: 10px;
+    border: 1px solid var(--ink);
+    background: var(--surface);
+    gap: 8px;
+  }
+  .news-facet-group[data-open] .news-facet-search-wrap {
+    display: block;
+    margin: 0;
+  }
+  .news-facet-search {
+    height: 36px;
+    font-size: 16px;
+  }
+  .news-facet-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 6px;
+    max-height: min(42dvh, 240px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .news-facet-list button {
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .news-facet-list button.active {
+    background: var(--invert-bg);
+    color: var(--invert-fg);
+    border-color: var(--invert-bg);
+  }
+  .news-facet-empty {
+    margin: 4px 0;
   }
   .news-tree-days {
     padding-left: 16px;

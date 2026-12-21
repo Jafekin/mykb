@@ -287,11 +287,62 @@ export function newsHeader(item, source) {
   };
 }
 
-export function newsSidebarFacetButton(kind, label, count, active) {
+export function newsSidebarFacetButton(
+  kind,
+  label,
+  count,
+  active,
+  extra = false,
+) {
   const key = `news/${kind}/${label}`;
   const attr =
     kind === "company"
       ? `data-news-company="${esc(label)}"`
       : `data-news-tag="${esc(label)}"`;
-  return `<button type="button" ${attr} class="${active ? "active" : ""}"><span class="category-label">${categoryDot(label, key)}${esc(label)}</span><span class="count">${count}</span></button>`;
+  return `<button type="button" ${attr}${extra ? ' data-news-extra="1"' : ""} class="${active ? "active" : ""}"><span class="category-label">${categoryDot(label, key)}${esc(label)}</span><span class="count">${count}</span></button>`;
+}
+
+export function renderNewsFacetGroup({
+  kind,
+  label,
+  activePrefix,
+  entries,
+  activeValue = "",
+  renderButton,
+  showSublabel = true,
+  desktopLimit = 10,
+  searchThreshold = 10,
+}) {
+  const hiddenCount = entries.filter(
+    ([name], index) => index >= desktopLimit && name !== activeValue,
+  ).length;
+  const showSearch = entries.length > searchThreshold;
+  const buttons = entries
+    .map(([name, count], index) =>
+      renderButton(
+        name,
+        count,
+        activeValue === name,
+        index >= desktopLimit && activeValue !== name,
+      ),
+    )
+    .join("");
+  const sublabel = showSublabel
+    ? `<p class="side-sublabel">${esc(label)}<span class="side-sublabel-count">${entries.length}</span></p>`
+    : "";
+  const toggleText = activeValue
+    ? `${esc(activePrefix)}：${esc(activeValue)}`
+    : esc(label);
+  const toggleCount = activeValue
+    ? ""
+    : `<span class="count">${entries.length}</span>`;
+  const toggle = `<button type="button" class="news-facet-toggle${activeValue ? " has-active" : ""}" data-news-facet-toggle="${esc(kind)}" aria-expanded="false"${activeValue ? ` title="${esc(label)}：${esc(activeValue)}"` : ""}><span class="news-facet-toggle-label">${toggleText}</span>${toggleCount}</button>`;
+  const search = showSearch
+    ? `<div class="news-facet-search-wrap"><input type="search" class="news-facet-search" data-news-facet-search="${esc(kind)}" placeholder="筛选${esc(label)}（共 ${entries.length} 项）…" aria-label="筛选${esc(label)}" autocomplete="off" /></div>`
+    : "";
+  const more =
+    hiddenCount > 0
+      ? `<button type="button" class="news-facet-more" data-news-facet-more="${esc(kind)}" data-hidden-count="${hiddenCount}" aria-expanded="false">展开其余 ${hiddenCount} 项</button>`
+      : "";
+  return `<div class="news-facet-group" data-news-facet-group="${esc(kind)}">${sublabel}${toggle}<div class="news-facet-panel">${search}<div class="news-facet-list">${buttons}<p class="news-facet-empty" hidden>没有匹配的${esc(label)}</p></div>${more}</div></div>`;
 }
