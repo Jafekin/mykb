@@ -129,6 +129,60 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
     "https://example.com/news-guide",
   );
   await expect(page.locator("#article-body")).not.toContainText("发布时间：");
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const newsUrl of ["/news", "/news?sort=title-asc"]) {
+    await page.goto(url + newsUrl);
+    await expect(page.locator(".news-node").first()).toBeVisible();
+    const layoutCheck = await page.evaluate(() => {
+      const firstSource = document.querySelector(".news-node-source");
+      if (firstSource) {
+        firstSource.textContent =
+          "来源 · 每日 AI 新闻汇总（2026-12-18 08:00–2026-12-19 08:00（北京时间））";
+      }
+      const vw = window.innerWidth;
+      const scrollWidth = document.documentElement.scrollWidth;
+      const overlaps = (a, b) =>
+        a.left < b.right &&
+        a.right > b.left &&
+        a.top < b.bottom &&
+        a.bottom > b.top;
+      const nodeOverflow = [];
+      const footerOverflow = [];
+      const saveOverlap = [];
+      for (const node of document.querySelectorAll(".news-node")) {
+        const nodeRect = node.getBoundingClientRect();
+        if (nodeRect.right > vw + 1) nodeOverflow.push(nodeRect.right);
+        const footer = node.querySelector(".news-node-footer");
+        const read = node.querySelector(".news-node-footer .read");
+        if (footer && read) {
+          const footerRect = footer.getBoundingClientRect();
+          const readRect = read.getBoundingClientRect();
+          if (readRect.right > footerRect.right + 1) {
+            footerOverflow.push([readRect.right, footerRect.right]);
+          }
+        }
+        const save = node.querySelector(".card-save");
+        if (save) {
+          const saveRect = save.getBoundingClientRect();
+          const heading = node.querySelector(".news-node-link h2");
+          if (heading && overlaps(saveRect, heading.getBoundingClientRect())) {
+            saveOverlap.push("h2");
+          }
+          for (const child of node.querySelectorAll(".news-node-meta > *")) {
+            if (overlaps(saveRect, child.getBoundingClientRect())) {
+              saveOverlap.push(child.className || child.tagName);
+            }
+          }
+        }
+      }
+      return { vw, scrollWidth, nodeOverflow, footerOverflow, saveOverlap };
+    });
+    expect(layoutCheck.scrollWidth).toBeLessThanOrEqual(layoutCheck.vw);
+    expect(layoutCheck.nodeOverflow).toEqual([]);
+    expect(layoutCheck.footerOverflow).toEqual([]);
+    expect(layoutCheck.saveOverlap).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(url + "/notes?sort=title-asc");
   const expectedTitles = editableIndex.items
     .filter((item) => item.section === "notes" && !item.isIndex)

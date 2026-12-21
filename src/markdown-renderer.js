@@ -2,7 +2,13 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import katex from "katex";
 import hljs from "highlight.js/lib/common";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import powershell from "highlight.js/lib/languages/powershell";
 import { mountDraftHighlight } from "./draft-highlight.js";
+
+hljs.registerLanguage("dockerfile", dockerfile);
+hljs.registerLanguage("powershell", powershell);
+hljs.registerAliases(["dotenv", "env"], { languageName: "ini" });
 
 const esc = (s) =>
   String(s ?? "").replace(

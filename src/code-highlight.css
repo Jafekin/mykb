@@ -1,13 +1,18 @@
-/* 1-Bit Architectural Syntax Highlighting for Inverted Code Plates */
+/* Syntax Highlighting for Inverted Code Plates */
 :root {
   --code-plate-bg: #0b0b0b;
   --code-plate-fg: #e8e8e3;
-  --syntax-comment: #767670;
-  --syntax-keyword: #ffffff;
-  --syntax-string: #c8c8c2;
-  --syntax-number: #ffffff;
-  --syntax-title: #ffffff;
-  --syntax-variable: #dcdcd6;
+  --syntax-comment: #8b949e;
+  --syntax-keyword: #ff7b72;
+  --syntax-string: #8ddb8c;
+  --syntax-number: #79c0ff;
+  --syntax-title: #d2a8ff;
+  --syntax-variable: #ffa657;
+  --syntax-punctuation: #a6aba3;
+  --syntax-addition: #8ddb8c;
+  --syntax-addition-bg: rgb(46 160 67 / 18%);
+  --syntax-deletion: #ff7b72;
+  --syntax-deletion-bg: rgb(248 81 73 / 16%);
 }
 
 body.dark {
@@ -42,51 +47,61 @@ body:not(.dark) .prose pre {
 .hljs-keyword,
 .hljs-doctag,
 .hljs-template-tag,
-.hljs-type {
+.hljs-selector-tag {
   color: var(--syntax-keyword);
-  font-weight: 700;
 }
 
 .hljs-string,
 .hljs-regexp,
-.hljs-meta .hljs-string {
+.hljs-meta .hljs-string,
+.hljs-name {
   color: var(--syntax-string);
-  font-style: italic;
 }
 
 .hljs-number,
 .hljs-literal,
-.hljs-built_in,
-.hljs-attr,
-.hljs-symbol {
+.hljs-literal .hljs-keyword,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-operator,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
   color: var(--syntax-number);
-  text-decoration: underline dotted color-mix(in srgb, #fff 45%, transparent);
-  text-underline-offset: 3px;
 }
 
 .hljs-title,
-.hljs-section {
+.hljs-section,
+.hljs-selector-class,
+.hljs-selector-id {
   color: var(--syntax-title);
-  font-weight: 600;
-  text-decoration: underline solid color-mix(in srgb, #fff 38%, transparent);
-  text-underline-offset: 3px;
 }
 
 .hljs-variable,
 .hljs-template-variable,
+.hljs-built_in,
+.hljs-type,
+.hljs-attr,
 .hljs-attribute,
 .hljs-meta {
   color: var(--syntax-variable);
 }
 
+.hljs-punctuation {
+  color: var(--syntax-punctuation);
+}
+
+.hljs-subst {
+  color: var(--code-plate-fg);
+}
+
 .hljs-addition {
-  color: #ffffff;
-  background: rgb(255 255 255 / 12%);
+  color: var(--syntax-addition);
+  background: var(--syntax-addition-bg);
 }
 
 .hljs-deletion {
-  color: #a8a8a2;
-  text-decoration: line-through;
+  color: var(--syntax-deletion);
+  background: var(--syntax-deletion-bg);
 }
 
 .hljs-emphasis {
