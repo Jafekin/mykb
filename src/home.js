@@ -23,7 +23,6 @@ function openProfileEditor(profile, onSaved) {
     `<label>眉题（身份 / 学校 / 账号）<input name="eyebrow" maxlength="80" value="${escHtml(profile.eyebrow)}"></label>` +
     `<label>一句话介绍<input name="tagline" maxlength="160" value="${escHtml(profile.tagline)}"></label>` +
     `<label>签名 / 座右铭<input name="motto" maxlength="60" value="${escHtml(profile.motto || "")}"></label>` +
-    `<label>底部技术栈（顿号或逗号分隔）<input name="focusAreas" maxlength="400" value="${escHtml((profile.focusAreas || []).join("、"))}"></label>` +
     `<label>精选项目（每行：名称 | 简述 | 标签 | 链接）<textarea class="profile-mono" name="projects" rows="6" placeholder="colab-mcp | 给 AI 智能体的 Colab 本地终端 | PY · MCP | https://github.com/Jafekin/colab-mcp">${escHtml(projectsText)}</textarea></label>` +
     `<p class="profile-hint">前 4 条展示在主卡片，其余显示在 ALSO 行；每条简述建议不超过 20 字。</p>` +
     `<label>联系方式 / 链接（每行：名称 | 链接）<textarea class="profile-mono" name="links" rows="3" placeholder="GitHub | https://github.com/Jafekin">${escHtml(linksText)}</textarea></label>` +
@@ -87,7 +86,7 @@ function openProfileEditor(profile, onSaved) {
         motto: form.elements.namedItem("motto").value,
         aboutMe: profile.aboutMe || "",
         aboutSite: profile.aboutSite || "",
-        focusAreas: form.elements.namedItem("focusAreas").value,
+        focusAreas: profile.focusAreas || [],
         projects,
         links,
       });

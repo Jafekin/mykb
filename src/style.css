@@ -1031,31 +1031,48 @@ body.dark #search-form select {
   box-shadow: inset 0 -2px 0 var(--ink);
 }
 
-.results-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 0 0 12px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-#result-count {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.results-head label {
+#search-form .toolbar-done {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  height: var(--size-lg);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13.5px;
+  white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 150ms var(--ease),
+    color 150ms var(--ease),
+    background 150ms var(--ease);
 }
 
-.results-head input[type="checkbox"] {
+#search-form .toolbar-done:hover,
+#search-form .toolbar-done:has(input:checked) {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+#search-form .toolbar-done:has(input:focus-visible) {
+  border-color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+#search-form .toolbar-done input[type="checkbox"] {
   accent-color: var(--ink);
   width: 14px;
   height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+#search-form .toolbar-done input[type="checkbox"]:focus-visible {
+  outline: none;
 }
 
 /* ==========================================================================
@@ -1265,7 +1282,6 @@ body.dark #search-form select {
   display: grid;
   gap: 0;
   counter-reset: entry var(--start, 0);
-  border-top: 2px solid var(--ink);
 }
 
 .cards:not(.grid-cards) .card {
@@ -1594,7 +1610,7 @@ body.yellow-theme .cards:not(.grid-cards) .card[data-done="1"]::after {
 .grid-cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--line);
   border-left: 1px solid var(--line);
 }
 
@@ -1666,8 +1682,6 @@ body.yellow-theme .cards:not(.grid-cards) .card[data-done="1"]::after {
    ========================================================================== */
 
 .news-tree {
-  border-top: 2px solid var(--ink);
-  padding-top: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
@@ -3255,6 +3269,12 @@ details.answer[open] {
   .grid-cards {
     grid-template-columns: 1fr;
   }
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  #search-form .search-wrap {
+    flex: 1 1 100%;
+  }
 }
 
 @media (max-width: 700px) {
@@ -3497,6 +3517,13 @@ details.answer[open] {
     flex: 1 1 0;
     width: 0;
     min-width: 0;
+    padding: 0 28px 0 10px;
+    font-size: 13px;
+  }
+  #search-form .toolbar-done {
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 13px;
   }
   .cards:not(.grid-cards) .card > a {
     grid-template-columns: 36px minmax(0, 1fr);

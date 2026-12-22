@@ -2,7 +2,7 @@
    Personal Intro Homepage (/) — Split-Screen Editorial Poster
    Shares the login poster's visual grammar (50/50 ink-paper polarity,
    oversized display typography, hard-shadow structural card, continuous
-   halftone dot-wave inverting across the seam, aligned bottom index band).
+   halftone dot-wave inverting across the seam, full-width bottom band).
    ========================================================================== */
 
 body:has(> #app > .home-page) .site-footer,
@@ -28,7 +28,7 @@ body:has(> #app > .home-page) .back-to-top {
   grid-template:
     "id panel" minmax(min-content, 1fr)
     "wave wave" var(--wave-h)
-    "bl br" var(--foot) / 1fr 1fr;
+    "foot foot" var(--foot) / 1fr 1fr;
   min-height: calc(100vh - 64px);
   min-height: calc(100dvh - 64px);
   background: linear-gradient(90deg, var(--invert-bg) 50%, var(--paper) 50%);
@@ -488,12 +488,10 @@ body.yellow-theme .home-connect-link:is(:hover, :focus-visible) {
   color: var(--seal);
 }
 
-/* Bottom Dual Aligned Index Band */
+/* Full-Width Bottom Paper Band */
 .home-band {
   position: relative;
   z-index: 2;
-  display: flex;
-  align-items: center;
   height: var(--foot);
   overflow: hidden;
   white-space: nowrap;
@@ -503,28 +501,29 @@ body.yellow-theme .home-connect-link:is(:hover, :focus-visible) {
   text-transform: uppercase;
 }
 
-.home-band--ink {
-  grid-area: bl;
-  margin: 0 var(--gutter) 0 var(--lp);
-  gap: 16px;
-  border-top: 1px solid color-mix(in srgb, var(--invert-fg) 22%, transparent);
-  color: color-mix(in srgb, var(--invert-fg) 62%, transparent);
-}
-
 .home-band--paper {
-  grid-area: br;
-  margin: 0 var(--lp) 0 var(--gutter);
-  justify-content: space-between;
+  grid-area: foot;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   gap: 14px;
-  border-top: 1px solid var(--line);
+  padding: 0 var(--lp);
+  background: var(--paper);
+  border-top: 1px solid var(--ink);
   color: var(--muted);
 }
 
+.home-band-copy {
+  justify-self: start;
+}
+
 .home-band-entries {
+  justify-self: center;
   font-variant-numeric: tabular-nums;
 }
 
 .home-clock {
+  justify-self: end;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
@@ -685,23 +684,6 @@ body.yellow-theme .home-page.is-intro .home-card {
   color: var(--muted);
 }
 
-/* Narrower desktop widths: trim overflowing band tokens */
-@media (max-width: 1360px) {
-  .home-band--ink {
-    gap: 12px;
-    letter-spacing: 0.05em;
-  }
-}
-
-@media (min-width: 900px) and (max-width: 1120px) {
-  .home-band--ink span:nth-child(n + 7) {
-    display: none;
-  }
-  .home-band-entries {
-    display: none;
-  }
-}
-
 /* Short desktop viewports (e.g. 1280x720) — stay crisp single-screen */
 @media (min-width: 900px) and (max-height: 760px) {
   .home-stage {
@@ -781,17 +763,15 @@ body.yellow-theme .home-page.is-intro .home-card {
   .home-connect {
     padding: 10px 16px;
   }
-  .home-band--ink {
-    display: none;
-  }
   .home-band--paper {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
     height: auto;
     min-height: var(--foot);
-    padding: 14px 0;
-    margin: 0 var(--lp);
-    flex-wrap: wrap;
+    padding: 14px var(--lp);
+    margin: 0;
     gap: 6px 14px;
-    border-top: 1px solid var(--ink);
   }
 }
 

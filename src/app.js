@@ -1107,7 +1107,7 @@ function renderList(s) {
   ) =>
     `<span class="category-label">${s.section === "papers" || (s.section === "saved" && base.some((item) => item.section === "papers" && item.category === category)) ? paperCategoryDot(category) : categoryDot(category, key)}${esc(category)}</span>`;
   $("#app").innerHTML =
-    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p class="study-ratio">已完成 <span>${finished} / ${base.length}</span> 篇</p><p>${isGuest ? "未登录：学习进度仅保存在当前浏览器，登录后可使用收藏并跨设备同步。" : "收藏与学习进度保存在你的账号中。"}</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div class="page-title-main"><h1>${labels[s.section]}</h1><div class="masthead-sub"><p class="eyebrow">${english[s.section]}</p><span class="masthead-line" aria-hidden="true"></span><span class="masthead-tally" aria-hidden="true"><b id="masthead-num">00</b><em>ENTRIES</em></span></div></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
+    `<div class="layout"><aside class="sidebar"><p class="side-label">${s.section === "papers" ? "研究领域" : "内容分类"}</p><div class="side-links"><button data-category="" class="${!s.category ? "active" : ""}">全部内容 <span class="count">${base.length + (s.section === "saved" ? externalBookmarks.length : 0)}</span></button>${cats.map((c) => `<button data-category="${esc(c)}" class="${c === s.category ? "active" : ""}">${categoryLabel(c)}<span class="count">${c === "网络文章" ? externalBookmarks.length : base.filter((x) => x.category === c).length}</span></button>`).join("")}</div><div class="study-box"><strong>一点一滴，持续进步</strong><div class="progress-track"><span style="width:${base.length ? (finished / base.length) * 100 : 0}%"></span></div><p class="study-ratio">已完成 <span>${finished} / ${base.length}</span> 篇</p><p>${isGuest ? "未登录：学习进度仅保存在当前浏览器，登录后可使用收藏并跨设备同步。" : "收藏与学习进度保存在你的账号中。"}</p><button class="outline-button" id="export" style="margin-top:14px">导出学习记录</button></div></aside><main id="main"><div class="page-title"><div class="page-title-main"><h1>${labels[s.section]}</h1><div class="masthead-sub"><p class="eyebrow">${english[s.section]}</p><span class="masthead-line" aria-hidden="true"></span><span class="masthead-tally"><b id="masthead-num">00</b><em>ENTRIES</em></span></div></div>${["interview", "problems"].includes(s.section) ? `<button class="outline-button" id="random">${articleAction("random", "随机一题")}</button>` : ""}</div><form class="toolbar" id="search-form"><div class="search-wrap">${articleAction("search", "")}<input id="search" type="search" placeholder="搜索标题、知识点或正文…" aria-label="搜索内容" value="${esc(s.q)}"></div><select id="sort" aria-label="排列顺序"><option value="">排列顺序</option>${sortOptions(
       s.section,
     )
       .map(
@@ -1116,7 +1116,7 @@ function renderList(s) {
       )
       .join(
         "",
-      )}</select><select id="difficulty" aria-label="难度"><option value="">全部难度</option>${["EASY", "MEDIUM", "HARD"].map((x) => `<option ${s.difficulty === x ? "selected" : ""}>${x}</option>`).join("")}</select></form><div class="results-head"><span id="result-count"></span><label><input type="checkbox" id="done" ${s.done ? "checked" : ""}> 只看未完成</label></div><div id="results"></div><div id="pagination" class="pagination"></div></main></div>`;
+      )}</select><select id="difficulty" aria-label="难度"><option value="">全部难度</option>${["EASY", "MEDIUM", "HARD"].map((x) => `<option ${s.difficulty === x ? "selected" : ""}>${x}</option>`).join("")}</select><label class="toolbar-done"><input type="checkbox" id="done" ${s.done ? "checked" : ""}> 只看未完成</label></form><div id="results"></div><div id="pagination" class="pagination"></div></main></div>`;
   const newButton = document.createElement("button");
   newButton.className = [
     "notes",
@@ -1472,8 +1472,6 @@ function renderList(s) {
     const mastheadNum = $("#masthead-num");
     if (mastheadNum)
       mastheadNum.textContent = String(visible.length).padStart(2, "0");
-    $("#result-count").textContent =
-      `${s.q ? "搜索结果 · " : ""}${visible.length.toLocaleString()} 篇内容${s.company ? " / 公司：" + s.company : ""}${s.category ? " / " + s.category : ""}${s.tag ? " / 标签：" + s.tag : s.untagged ? " / 未打标签" : ""}`;
     const hasFilter = !!(
       s.q ||
       s.company ||

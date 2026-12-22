@@ -369,10 +369,6 @@ def render_home_html(profile, site_name, section_counts, is_admin=False, *, ssr=
         if is_admin
         else ""
     )
-    focus_html = "".join(
-        f'<span>{esc_html(tag)}</span>'
-        for tag in (profile.get("focusAreas") or [])
-    )
     owner = home_copyright_owner(profile, clean_site)
     classes = "home-page is-intro" if intro else "home-page"
     ssr_attr = ' data-ssr="home"' if ssr else ""
@@ -394,7 +390,6 @@ def render_home_html(profile, site_name, section_counts, is_admin=False, *, ssr=
         '</article>'
         '</section>'
         '<div class="home-wave-field" aria-hidden="true"></div>'
-        f'<div class="home-band home-band--ink" aria-label="技术栈">{focus_html}</div>'
         '<div class="home-band home-band--paper">'
         f'<span class="home-band-copy">© {dt.year} {esc_html(owner)}</span>'
         f'<span class="home-band-entries">{total_entries:,} ENTRIES</span>'

@@ -77,6 +77,9 @@ const url = process.env.SITE_URL;
     });
     await page.goto(url + "/notes");
     await expect(page.locator("#results .card")).toHaveCount(1);
+    await expect(page.locator(".results-head")).toHaveCount(0);
+    await expect(page.locator("#result-count")).toHaveCount(0);
+    await expect(page.locator("#search-form #done")).toBeVisible();
     expect(fullRequests).toHaveLength(0);
     const summary = await (
       await coldContext.request.get(url + "/data/index.json?view=summary")
@@ -88,11 +91,12 @@ const url = process.env.SITE_URL;
       summary.items.find((item) => item.section === "notes").excerpt,
     ).not.toContain("仅正文搜索标记XYZ");
     await page.locator("#search").fill("仅正文搜索标记XYZ");
-    await expect(page.locator("#result-count")).toContainText("1 篇内容");
+    await expect(page.locator("#masthead-num")).toHaveText("01");
     await expect.poll(() => fullRequests.length).toBe(1);
     await expect(page.locator("#results .card")).toHaveCount(1);
     await page.locator("#search").fill("不存在的关键词ABC");
     await expect(page.locator("#results .card")).toHaveCount(0);
+    await expect(page.locator("#masthead-num")).toHaveText("00");
     expect(fullRequests).toHaveLength(1);
     await page.goto(
       url + "/notes?q=" + encodeURIComponent("仅正文搜索标记XYZ"),

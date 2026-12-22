@@ -186,9 +186,6 @@ export function renderHomeMarkup(
   const editBtn = isAdmin
     ? '<button type="button" class="home-edit-trigger" id="edit-home-profile" aria-label="编辑主页简介">EDIT ✎</button>'
     : "";
-  const focusHtml = (profile?.focusAreas || [])
-    .map((tag) => `<span>${escHtml(tag)}</span>`)
-    .join("");
   const owner = homeCopyrightOwner(profile, cleanSite);
   const classes = intro ? "home-page is-intro" : "home-page";
 
@@ -210,7 +207,6 @@ export function renderHomeMarkup(
     `</article>` +
     `</section>` +
     `<div class="home-wave-field" aria-hidden="true"></div>` +
-    `<div class="home-band home-band--ink" aria-label="技术栈">${focusHtml}</div>` +
     `<div class="home-band home-band--paper">` +
     `<span class="home-band-copy">© ${clock.year} ${escHtml(owner)}</span>` +
     `<span class="home-band-entries">${totalEntries.toLocaleString("en-US")} ENTRIES</span>` +

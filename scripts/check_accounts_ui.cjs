@@ -219,6 +219,13 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
   ).toBe(true);
   await page.locator("#all-news").click();
   await expect(page).toHaveURL(/\/news$/);
+  await page.goto(url + "/notes");
+  await expect(page.locator("#search-form #done")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(url + "/notes?sort=title-asc");
   const expectedTitles = editableIndex.items
@@ -263,6 +270,21 @@ const url = process.env.SITE_URL || "http://127.0.0.1:4173";
   await page.locator(".brand-home").click();
   await expect(page).toHaveURL(url + "/");
   await expect(page.locator(".home-page")).toBeVisible();
+  await expect(page.locator(".home-band--ink")).toHaveCount(0);
+  await expect(page.locator(".home-band--paper")).toBeVisible();
+  await expect(page.locator(".home-band-copy")).toBeVisible();
+  await expect(page.locator(".home-band-entries")).toBeVisible();
+  await expect(page.locator(".home-clock")).toBeVisible();
+  const homeFooterFitsFullWidth = await page
+    .locator(".home-band--paper")
+    .evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return (
+        Math.abs(rect.left) <= 1 &&
+        Math.abs(rect.width - window.innerWidth) <= 1
+      );
+    });
+  expect(homeFooterFitsFullWidth).toBe(true);
   await expect(page.locator("#nav a.active")).toHaveCount(0);
   await expect(page.locator(".brand-home")).toHaveAttribute(
     "aria-current",
